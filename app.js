@@ -593,20 +593,35 @@ function novaManut() {
 }
 
 // ================= IA (Gemini) =================
+// Modelos de reserva: se o escolhido estiver sobrecarregado ou não existir, tenta o próximo.
+const RESERVAS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
+let modeloOk = "";
+const espera = (ms, signal) => new Promise((res, rej) => { const t = setTimeout(res, ms); signal?.addEventListener("abort", () => { clearTimeout(t); rej(new DOMException("parado", "AbortError")); }); });
 async function gemini({ system, contents, tools, json, signal }) {
   const body = { contents, generationConfig: { temperature: 0.3 } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (tools) body.tools = [{ functionDeclarations: tools }];
   if (json) body.generationConfig.responseMimeType = "application/json";
-  let r;
-  try {
-    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(CFG.modelo)}:generateContent`, {
-      method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": CFG.chave }, body: JSON.stringify(body), signal,
-    });
-  } catch (e) { if (e?.name === "AbortError") throw e; const err = new Error("rede"); err.code = "rede"; throw err; }
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const err = new Error(j.error?.message || String(r.status)); err.status = r.status; err.code = j.error?.status; throw err; }
-  return j;
+  const modelos = [...new Set([modeloOk, CFG.modelo, ...RESERVAS].filter(Boolean))];
+  let ultimo;
+  for (let rodada = 0; rodada < 2; rodada++) {
+    if (rodada) await espera(2000, signal);
+    for (const modelo of modelos) {
+      let r;
+      try {
+        r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
+          method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": CFG.chave }, body: JSON.stringify(body), signal,
+        });
+      } catch (e) { if (e?.name === "AbortError") throw e; const err = new Error("rede"); err.code = "rede"; throw err; }
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) { modeloOk = modelo; return j; }
+      ultimo = new Error(j.error?.message || String(r.status)); ultimo.status = r.status; ultimo.code = j.error?.status;
+      console.warn("Gemini", modelo, r.status, ultimo.message);
+      if (r.status === 400 || r.status === 401 || r.status === 403) throw ultimo; // chave ou pedido inválido: trocar de modelo não ajuda
+      if (modeloOk === modelo) modeloOk = "";
+    }
+  }
+  throw ultimo;
 }
 const textOf = (j) => (j.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
 function erroIA(e) {
@@ -617,8 +632,8 @@ function erroIA(e) {
   if (e?.status === 403) return "A chave da IA não tem permissão. Crie outra em Ajustes.";
   if (e?.status === 404) return "Modelo não encontrado. Em Ajustes > Avançado, use gemini-flash-latest.";
   if (e?.status === 413) return "Arquivos grandes demais para a IA. Mande menos de uma vez.";
-  if (e?.status >= 500) return "O Gemini está instável agora. Tente de novo em instantes.";
-  return "Não consegui falar com a IA: " + (e?.message || "erro");
+  if (e?.status >= 500) return `O Gemini está sobrecarregado agora (tentei ${RESERVAS.length} modelos). Tente de novo em 1 minuto. Detalhe: ${e.message}`;
+  return `Não consegui falar com a IA (${e?.status || ""}): ` + (e?.message || "erro");
 }
 
 const REGRAS = `Você é o assistente pessoal de um síndico profissional, dentro do app "Ambrosio Central de Negócios". Ele te manda textos, áudios, fotos, prints de conversas de WhatsApp (grupos, moradores, conselheiros, zeladores, prestadores), PDFs e documentos. Seu trabalho principal é transformar cada nova demanda de condomínio em UMA demanda registrada no app, sem pedir confirmação e sem duplicar.
