@@ -1,0 +1,928 @@
+"use strict";
+{
+// ================= utilidades =================
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const pad = (n) => String(n).padStart(2, "0");
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const br = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
+const brTs = (ts) => { const d = new Date(ts || 0); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
+const addDays = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const dias = (iso) => Math.round((Date.parse(today()) - Date.parse(String(iso).slice(0, 10))) / 864e5);
+const wday = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const agora = () => { const d = new Date(); return `${DIAS[d.getDay()]} ${br(today())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const norm = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/^(condominio|cond\.?|edificio|ed\.?|residencial|res\.?)\s+/, "").replace(/\s+/g, " ").trim();
+const digits = (t) => String(t || "").replace(/\D/g, "");
+const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const STATUS = { aberta: "Aberta", andamento: "Em andamento", concluida: "Concluída" };
+const isImg = (t) => /^image\//.test(t || "");
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const INSTALADO = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isAudio = (t, n = "") => /^audio\//.test(t || "") || /\.(opus|ogg|m4a|mp3|wav|aac)$/i.test(n);
+
+const I = {
+  painel: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  assistente: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/>',
+  demandas: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+  arquivos: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  contatos: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.6c1.9.7 3.1 2.6 3.5 5.4"/>',
+  comunicados: '<path d="M4 10v4a1 1 0 0 0 1 1h2l6 4V5L7 9H5a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>',
+  mais: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  condominios: '<path d="M4 21V7l8-4 8 4v14"/><path d="M9 21v-5h6v5M8 9h2M14 9h2M8 13h2M14 13h2"/>',
+  manutencoes: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+  ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  clip: '<path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
+  send: '<path d="M4 12l16-8-6 16-3-7z"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+};
+const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+const LOGO = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#e6f5c8"/><path d="M14 50V24l18-10 18 10v26z" fill="#00463c"/><path d="M23 30h6v6h-6zm12 0h6v6h-6zm-12 10h6v10h-6zm12 0h6v6h-6z" fill="#e6f5c8"/><circle cx="49" cy="15" r="6" fill="#ff6f59"/></svg>';
+const BRAND = `<div class="brand">${LOGO}<span>Ambrosio<small>Central de Negócios</small></span></div>`;
+
+function toast(msg) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.setAttribute("role", "status"); t.textContent = msg;
+  document.body.append(t); setTimeout(() => t.remove(), 3200);
+}
+
+// ================= dados na nuvem (Supabase) =================
+const CONF = window.AMBROSIO || {};
+let sb = null, me = null, perfil = null;
+const COLS = ["condominios", "contatos", "demandas", "comunicados", "manutencoes", "arquivos"];
+const S = Object.fromEntries(COLS.map((c) => [c, []]));
+S.chat = []; S.config = {}; S.membros = [];
+const CONFIG_ID = "00000000-0000-0000-0000-000000000001";
+const CFG = {
+  get chave() { return S.config.gemini_chave || ""; },
+  get modelo() { return S.config.gemini_modelo || "gemini-flash-latest"; },
+};
+const urls = new Map(); // id do arquivo -> endereço para abrir
+const limpo = (o) => { const { id, criado, ...rest } = o; return rest; };
+let redraw = 0;
+const refreshSoon = () => { clearTimeout(redraw); redraw = setTimeout(refresh, 60); };
+
+async function add(col, data) {
+  const id = uid(), item = { ...data, id, criado: Date.now() };
+  S[col].push(item); refreshSoon();
+  const { error } = await sb.from("docs").insert({ id, col, data: limpo(item) });
+  if (error) { S[col] = S[col].filter((x) => x.id !== id); refreshSoon(); throw error; }
+  return id;
+}
+async function upd(col, id, patch) {
+  const i = S[col].findIndex((x) => x.id === id); if (i < 0) return;
+  const old = S[col][i]; S[col][i] = { ...old, ...patch }; refreshSoon();
+  const { error } = await sb.from("docs").update({ data: limpo(S[col][i]), atualizado: new Date().toISOString() }).eq("id", id);
+  if (error) { S[col][i] = old; refreshSoon(); throw error; }
+}
+async function del(col, id) {
+  const old = S[col]; S[col] = S[col].filter((x) => x.id !== id); refreshSoon();
+  const { error } = await sb.from("docs").delete().eq("id", id);
+  if (error) { S[col] = old; refreshSoon(); throw error; }
+}
+function aplicar(row) {
+  if (!row?.id) return;
+  if (row.col === "config") { S.config = row.data || {}; return; }
+  if (row.col === "chat") { if (row.id === me?.id && !sending) S.chat = row.data?.msgs || []; return; }
+  if (!COLS.includes(row.col)) return;
+  const item = { ...row.data, id: row.id, criado: Date.parse(row.criado) || Date.now() };
+  const i = S[row.col].findIndex((x) => x.id === row.id);
+  if (i < 0) S[row.col].push(item); else S[row.col][i] = item;
+}
+async function carregar() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from("docs").select("id,col,data,criado").order("criado").range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data); if (data.length < 1000) break;
+  }
+  for (const c of COLS) S[c] = [];
+  rows.forEach(aplicar);
+  await assinarArquivos(S.arquivos);
+  const m = await sb.from("membros").select("*").order("criado"); if (!m.error) S.membros = m.data;
+  refresh();
+}
+function aoVivo() {
+  sb.channel("docs-ao-vivo").on("postgres_changes", { event: "*", schema: "public", table: "docs" }, async (p) => {
+    if (p.eventType === "DELETE") { for (const c of COLS) S[c] = S[c].filter((x) => x.id !== p.old.id); }
+    else { aplicar(p.new); if (p.new.col === "arquivos" && !urls.has(p.new.id)) await assinarArquivos([{ ...p.new.data, id: p.new.id }]); }
+    if (!(cur === "assistente" && p.new?.col === "chat")) refreshSoon();
+  }).subscribe();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") carregar().catch(() => {}); });
+}
+const save = async (col) => { if (col !== "chat") return; await sb.from("docs").upsert({ id: me.id, col: "chat", data: { msgs: S.chat } }); };
+
+const condNome = (id) => S.condominios.find((c) => c.id === id)?.nome ?? "";
+const titulo = (d) => { const c = condNome(d.condominio_id); const base = `[${c || "?"}] ${d.demanda}${d.unidade_local ? ` - ${d.unidade_local}` : ""}`; return d.contato_nome ? `${base} (${d.contato_nome})` : base; };
+const abertas = () => S.demandas.filter((d) => d.status !== "concluida");
+const byNew = (a, b) => (b.criado || 0) - (a.criado || 0);
+
+function findCond(nome) {
+  const k = norm(nome); if (!k) return null;
+  return S.condominios.find((c) => norm(c.nome) === k) || S.condominios.find((c) => norm(c.nome).includes(k) || k.includes(norm(c.nome))) || null;
+}
+async function findOrCreateCond(nome) {
+  const f = findCond(nome); if (f) return f.id;
+  const limpo = String(nome).trim().replace(/^(condom[ií]nio|cond\.)\s+/i, "") || String(nome).trim();
+  return add("condominios", { nome: limpo, endereco: "", unidades: 0, notas: "" });
+}
+function searchContatos(nome, tel) {
+  const t = digits(tel), k = norm(nome);
+  return S.contatos.filter((c) => {
+    const ct = digits(c.telefone);
+    return (t.length >= 8 && ct.length >= 8 && ct.slice(-8) === t.slice(-8)) || (k.length >= 3 && norm(c.nome).includes(k));
+  });
+}
+async function upsertContato({ nome, telefone, condominio_id, unidade_papel }) {
+  const t = digits(telefone);
+  const ex = (t ? searchContatos("", t)[0] : null) || S.contatos.find((c) => norm(c.nome) === norm(nome) && (!c.condominio_id || c.condominio_id === condominio_id));
+  const body = { nome: nome || ex?.nome || "", telefone: t || ex?.telefone || "", condominio_id: condominio_id ?? ex?.condominio_id ?? null, unidade_papel: unidade_papel || ex?.unidade_papel || "" };
+  if (ex) { await upd("contatos", ex.id, body); return { ...body, criado: false }; }
+  await add("contatos", body); return { ...body, criado: true };
+}
+function firstAlert() {
+  const n = new Date(); let d = today();
+  if (wday(d) >= 1 && wday(d) <= 5 && n.getHours() < 8) return d;
+  do d = addDays(d, 1); while (wday(d) === 0 || wday(d) === 6);
+  return d;
+}
+async function criarDemanda(x) {
+  const cid = await findOrCreateCond(x.condominio);
+  const body = {
+    condominio_id: cid, demanda: String(x.demanda).trim(), unidade_local: String(x.unidade_local || "").trim(),
+    contato_nome: String(x.contato_nome || "").trim(), contato_telefone: digits(x.contato_telefone),
+    status: "aberta", prioridade: ["alta", "baixa"].includes(x.prioridade) ? x.prioridade : "normal",
+    origem: x.origem || "app", criado_por: perfil?.nome || me?.email || "", data_abertura: today(), inicio_alerta: firstAlert(), concluida_em: null,
+    anexos: x.anexos || [], notas: "",
+  };
+  const id = await add("demandas", body);
+  for (const aid of body.anexos) await upd("arquivos", aid, { demanda_id: id, condominio_id: cid });
+  return { id, ...body };
+}
+const mudarStatus = (id, status) => upd("demandas", id, { status, concluida_em: status === "concluida" ? today() : null });
+
+// ================= arquivos =================
+async function assinarArquivos(list) {
+  const paths = list.filter((a) => a.path && !urls.has(a.id)).map((a) => a.path);
+  if (!paths.length) return;
+  const { data } = await sb.storage.from("arquivos").createSignedUrls(paths, 60 * 60 * 24 * 7);
+  for (const r of data || []) { const a = list.find((x) => x.path === r.path); if (a && r.signedUrl) urls.set(a.id, r.signedUrl); }
+}
+async function salvarArquivos(files, extra = {}) {
+  const ids = [];
+  for (const f of files) {
+    const id = uid(), path = `${id}/${(f.name || "arquivo").replace(/[^\w.\-]+/g, "_").slice(-80)}`;
+    const up = await sb.storage.from("arquivos").upload(path, f, { contentType: f.type || "application/octet-stream" });
+    if (up.error) { toast(/size|large/i.test(up.error.message) ? `${f.name}: arquivo grande demais` : `${f.name}: não foi possível enviar`); continue; }
+    urls.set(id, URL.createObjectURL(f));
+    const item = { id, nome: f.name || "arquivo", tipo: f.type || "", tamanho: f.size, path, condominio_id: extra.condominio_id || null, demanda_id: extra.demanda_id || null, criado: Date.now() };
+    S.arquivos.push(item);
+    const { error } = await sb.from("docs").insert({ id, col: "arquivos", data: limpo(item) });
+    if (error) { S.arquivos = S.arquivos.filter((x) => x.id !== id); toast(`${f.name}: não foi possível salvar`); continue; }
+    ids.push(id);
+  }
+  refreshSoon();
+  return ids;
+}
+async function apagarArquivo(a) {
+  if (a.path) await sb.storage.from("arquivos").remove([a.path]);
+  const dem = S.demandas.find((d) => d.id === a.demanda_id);
+  if (dem) await upd("demandas", dem.id, { anexos: (dem.anexos || []).filter((x) => x !== a.id) });
+  await del("arquivos", a.id);
+}
+const ext = (a) => esc((a.nome.split(".").pop() || "arq").slice(0, 4).toUpperCase());
+function thumb(a, data = "") {
+  const u = urls.get(a.id) || "";
+  return `<a href="${esc(u)}" ${data ? `data-id="${esc(a.id)}"` : `target="_blank" rel="noopener" download="${esc(a.nome)}"`}>${isImg(a.tipo) && u ? `<img src="${esc(u)}" alt="${esc(a.nome)}" loading="lazy">` : `<span class="doc">${isAudio(a.tipo, a.nome) ? "ÁUDIO" : ext(a)}</span>`}<span>${esc(a.nome)}</span></a>`;
+}
+
+// ================= estrutura =================
+const TABS = [
+  ["painel", "Início"], ["assistente", "Assistente"], ["demandas", "Demandas"], ["arquivos", "Arquivos"],
+  ["contatos", "Contatos", "side-only"], ["comunicados", "Comunicados", "side-only"], ["condominios", "Condomínios", "side-only"], ["manutencoes", "Manutenções", "side-only"], ["ajustes", "Ajustes", "side-only"],
+  ["mais", "Mais", "mob-only"],
+];
+const PARENT = { contatos: "mais", comunicados: "mais", condominios: "mais", manutencoes: "mais", ajustes: "mais" };
+let cur = "";
+
+function shell() {
+  $("#app").innerHTML = `<nav class="tabs" aria-label="Seções">${TABS.map(([k, l, c]) => `<a href="#${k}" data-k="${k}" class="${c || ""}">${icon(k)}<span>${l}</span></a>`).join("")}</nav><main id="main"></main>`;
+}
+const hero = (title, sub = "", extra = "") => `<header class="hero"><div class="top">${BRAND}${extra}</div><h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</header>`;
+
+function route() {
+  const k = location.hash.slice(1).replace(/[^a-z]/g, "") || "painel";
+  cur = VIEWS[k] ? k : "painel";
+  $$("nav.tabs a").forEach((a) => a.classList.toggle("on", a.dataset.k === cur || a.dataset.k === PARENT[cur]));
+  VIEWS[cur].shell($("#main"));
+  refresh();
+  if (cur !== "assistente") window.scrollTo(0, 0);
+}
+function refresh() { if (cur && VIEWS[cur]?.draw) VIEWS[cur].draw(); }
+
+// ================= sheet =================
+function sheet(title, html, mount) {
+  const bg = document.createElement("div");
+  bg.className = "sheet-bg";
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1"><header><h2>${esc(title)}</h2><button class="x" aria-label="Fechar">×</button></header>${html}</div>`;
+  const close = () => { bg.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => e.key === "Escape" && close();
+  bg.addEventListener("click", (e) => e.target === bg && close());
+  $(".x", bg).onclick = close;
+  document.addEventListener("keydown", onKey);
+  document.body.append(bg);
+  $(".sheet", bg).focus({ preventScroll: true });
+  mount?.($(".sheet", bg), close);
+  return close;
+}
+const formData = (f) => Object.fromEntries(new FormData(f).entries());
+const condOptions = (sel, vazio = "Escolha…") => `<option value="">${vazio}</option>` + [...S.condominios].sort((a, b) => a.nome.localeCompare(b.nome)).map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.nome)}</option>`).join("");
+function confirmBtn(btn, label, fn) {
+  btn.onclick = async () => {
+    if (btn.dataset.armed) return fn();
+    btn.dataset.armed = "1"; const old = btn.textContent; btn.textContent = label;
+    setTimeout(() => { delete btn.dataset.armed; btn.textContent = old; }, 3000);
+  };
+}
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { console.error(e); toast(e?.name === "QuotaExceededError" ? "Sem espaço no aparelho." : "Não foi possível salvar. Tente de novo."); } };
+
+// ================= cartões =================
+function demandaItem(d) {
+  const late = d.status !== "concluida" && dias(d.data_abertura) >= 7;
+  return `<button class="item" data-id="${esc(d.id)}"><span class="t">${esc(titulo(d))}</span>
+    <span class="meta"><span class="tag ${esc(d.status)}"><span class="dot"></span>${STATUS[d.status] || ""}</span>
+    ${d.prioridade === "alta" ? '<span class="tag alta">Prioridade alta</span>' : ""}
+    <span>Aberta em ${br(d.data_abertura)}</span>${late ? `<span class="tag late">há ${dias(d.data_abertura)} dias</span>` : ""}
+    ${(d.anexos || []).length ? `<span>${d.anexos.length} anexo${d.anexos.length > 1 ? "s" : ""}</span>` : ""}</span></button>`;
+}
+const bindDem = (el) => $$(".item[data-id]", el).forEach((b) => (b.onclick = () => abrirDemanda(b.dataset.id)));
+function manutItem(m) {
+  const d = -dias(m.proxima_em);
+  const when = d < 0 ? `<span class="tag alta">atrasada ${-d} ${-d === 1 ? "dia" : "dias"}</span>` : d === 0 ? '<span class="tag andamento">hoje</span>' : `<span class="tag">em ${d} ${d === 1 ? "dia" : "dias"}</span>`;
+  return `<div class="item" style="cursor:default"><span class="t">${esc(m.item)}</span>
+    <span class="meta">${when}<span>${esc(condNome(m.condominio_id) || "-")}</span><span>Próxima ${br(m.proxima_em)}</span><span>a cada ${Number(m.periodicidade_dias) || 0} dias</span></span>
+    <span class="actions"><button class="btn ghost" data-feita="${esc(m.id)}">Feita hoje</button><button class="btn danger" data-del="${esc(m.id)}">Excluir</button></span></div>`;
+}
+function bindManut(el) {
+  $$("[data-feita]", el).forEach((b) => (b.onclick = guard(async () => { const m = S.manutencoes.find((x) => x.id === b.dataset.feita); await upd("manutencoes", m.id, { ultima_em: today(), proxima_em: addDays(today(), Number(m.periodicidade_dias) || 30) }); toast("Registrada. Próxima data atualizada."); })));
+  $$("[data-del]", el).forEach((b) => confirmBtn(b, "Toque de novo", guard(() => del("manutencoes", b.dataset.del))));
+}
+const empty = (t) => `<p class="empty">${t}</p>`;
+
+// ================= telas =================
+const filtro = { st: "abertas", cond: "", arqCond: "" };
+const VIEWS = {
+  painel: {
+    shell(main) { main.innerHTML = `<div id="p-hero"></div><div class="wrap grid2"><section><h2 style="margin-bottom:12px">Pendências de hoje</h2><div class="list" id="p-hoje"></div><div class="actions"><button class="btn ghost" id="p-copy">Copiar resumo</button></div></section><section><h2 style="margin-bottom:12px">Abertas por condomínio</h2><div class="card" id="p-cond"></div><h2 style="margin:26px 0 12px">Manutenções próximas</h2><div class="list" id="p-man"></div></section></div>`; $("#p-copy").onclick = () => copiar(resumo()); },
+    draw() {
+      const ab = abertas(), t = today();
+      const atras = ab.filter((d) => dias(d.data_abertura) >= 7).length;
+      const concl = S.demandas.filter((d) => d.status === "concluida" && String(d.concluida_em || "").slice(0, 7) === t.slice(0, 7)).length;
+      const man = S.manutencoes.filter((m) => m.proxima_em <= addDays(t, 15)).sort((a, b) => a.proxima_em.localeCompare(b.proxima_em));
+      const h = new Date().getHours();
+      $("#p-hero").innerHTML = `<header class="hero"><div class="top">${BRAND}<a class="btn lime" href="#assistente">${icon("assistente")}Falar com o assistente</a></div>
+        <h1>${ab.length ? `${ab.length} ${ab.length === 1 ? "demanda aberta" : "demandas abertas"}` : "Tudo em dia"}</h1>
+        <p>${h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite"}! ${atras ? `${atras} ${atras === 1 ? "está parada" : "estão paradas"} há mais de uma semana.` : "Nenhuma demanda parada há mais de uma semana."}</p>
+        ${IOS && !INSTALADO ? `<p class="note" style="margin:14px 0 0;border-radius:10px">Para usar como app: toque em <b>Compartilhar</b> (quadrado com seta, embaixo no Safari) e depois em <b>Adicionar à Tela de Início</b>. Assim ele abre como um app.</p>` : ""}<div class="figs"><div class="fig"><b>${ab.length}</b><span>abertas</span></div><div class="fig ${atras ? "alert" : ""}"><b>${atras}</b><span>há 7+ dias</span></div><div class="fig"><b>${concl}</b><span>concluídas no mês</span></div><div class="fig"><b>${man.length}</b><span>manutenções em 15 dias</span></div></div></header>`;
+      const hoje = ab.filter((d) => (d.inicio_alerta || "") <= t).sort((a, b) => (b.prioridade === "alta") - (a.prioridade === "alta") || a.data_abertura.localeCompare(b.data_abertura));
+      $("#p-hoje").innerHTML = hoje.map(demandaItem).join("") || empty(!S.demandas.length ? "Nenhuma demanda ainda. Mande a primeira para o assistente." : ab.length ? `Nada para cobrar hoje. ${ab.length === 1 ? "A demanda nova entra" : "As demandas novas entram"} na cobrança no próximo dia útil.` : "Nada para cobrar hoje.");
+      bindDem($("#p-hoje"));
+      const conds = S.condominios.map((c) => ({ ...c, n: ab.filter((d) => d.condominio_id === c.id).length })).sort((a, b) => b.n - a.n);
+      const max = Math.max(1, ...conds.map((c) => c.n));
+      $("#p-cond").innerHTML = conds.map((c) => `<div class="rowbar"><span>${esc(c.nome)}</span><span class="track"><span class="fill" style="width:${(c.n / max) * 100}%"></span></span><b>${c.n}</b></div>`).join("") || '<p class="muted" style="margin:0">Os condomínios aparecem aqui quando chegar a primeira demanda.</p>';
+      $("#p-man").innerHTML = man.map(manutItem).join("") || empty("Nada nos próximos 15 dias.");
+      bindManut($("#p-man"));
+    },
+  },
+
+  assistente: {
+    shell(main) {
+      main.innerHTML = `<div class="chat"><header class="hero"><div class="top">${BRAND}<button class="btn lime" id="c-new" type="button">Nova conversa</button></div><h1>Assistente</h1></header>
+        <div class="msgs" id="msgs" aria-live="polite"></div>
+        <form class="composer" id="c-form"><div class="pend" id="pend"></div>
+          <div class="row"><input type="file" id="c-file" multiple hidden>
+            <button class="ico" type="button" id="c-clip" aria-label="Anexar foto, áudio ou arquivo">${icon("clip")}</button>
+            <button class="ico" type="button" id="c-mic" aria-label="Gravar áudio">${icon("mic")}</button>
+            <span class="rectime" id="c-time" hidden></span>
+            <textarea id="c-txt" rows="1" placeholder="Escreva ou grave…" aria-label="Mensagem"></textarea>
+            <button class="ico send" type="submit" id="c-send" aria-label="Enviar">${icon("send")}</button></div></form></div>`;
+      $("#c-clip").onclick = () => $("#c-file").click();
+      $("#c-file").onchange = (e) => { pendFiles.push(...e.target.files); e.target.value = ""; drawPend(); };
+      $("#c-form").onsubmit = (e) => { e.preventDefault(); if (sending) ctl?.abort(); else enviar(); };
+      $("#c-txt").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(min-width:900px)").matches) { e.preventDefault(); $("#c-form").requestSubmit(); } };
+      $("#c-txt").oninput = (e) => { e.target.style.height = "auto"; e.target.style.height = Math.min(160, e.target.scrollHeight) + "px"; };
+      $("#c-new").onclick = guard(async () => { S.chat = []; pendArq = []; drawChat(); await save("chat"); });
+      $("#c-mic").onclick = gravar;
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) $("#c-mic").hidden = true;
+      if (shared) { $("#c-txt").value = shared.text; pendFiles.push(...shared.files); shared = null; }
+      setRec(); drawPend(); drawChat();
+    },
+  },
+
+  demandas: {
+    shell(main) {
+      main.innerHTML = hero("Demandas", "Tudo que chegou pelo assistente e pelo app.") + `<div class="wrap">
+        <div class="chips" role="group" aria-label="Status">${[["abertas", "Abertas"], ["andamento", "Em andamento"], ["concluida", "Concluídas"], ["", "Todas"]].map(([v, l]) => `<button class="chip" data-st="${v}">${l}</button>`).join("")}</div>
+        <div class="bar"><input class="grow" id="q" type="search" placeholder="Buscar por apto, contato, assunto…" aria-label="Buscar"><select id="fc" aria-label="Condomínio" style="flex:1 1 180px"></select></div>
+        <div class="list" id="ls"></div></div><button class="btn fab" id="add">${icon("plus")}Nova demanda</button>`;
+      $$("[data-st]").forEach((b) => (b.onclick = () => { filtro.st = b.dataset.st; refresh(); }));
+      $("#q").oninput = refresh;
+      $("#fc").onchange = (e) => { filtro.cond = e.target.value; refresh(); };
+      $("#add").onclick = novaDemanda;
+    },
+    draw() {
+      $$("[data-st]").forEach((b) => b.classList.toggle("on", b.dataset.st === filtro.st));
+      const fc = $("#fc"); if (document.activeElement !== fc) { fc.innerHTML = condOptions(filtro.cond, "Todos os condomínios"); fc.value = filtro.cond; }
+      const q = norm($("#q").value);
+      const f = S.demandas.filter((d) => (filtro.st === "abertas" ? d.status !== "concluida" : !filtro.st || d.status === filtro.st) && (!filtro.cond || d.condominio_id === filtro.cond) && (!q || norm(titulo(d) + " " + d.contato_telefone).includes(q)))
+        .sort((a, b) => (a.status === "concluida") - (b.status === "concluida") || byNew(a, b));
+      $("#ls").innerHTML = f.map(demandaItem).join("") || empty(S.demandas.length ? "Nenhuma demanda aqui." : "Nenhuma demanda ainda.");
+      bindDem($("#ls"));
+    },
+  },
+
+  arquivos: {
+    shell(main) {
+      main.innerHTML = hero("Arquivos", "Fotos, áudios, PDFs, orçamentos e documentos de cada condomínio.") + `<div class="wrap">
+        <div class="bar"><select id="af" aria-label="Condomínio" class="grow"></select><input type="file" id="a-file" multiple hidden><button class="btn" id="a-up">${icon("plus")}Enviar arquivos</button></div>
+        <div class="thumbs" id="ls"></div></div>`;
+      $("#af").onchange = (e) => { filtro.arqCond = e.target.value; refresh(); };
+      $("#a-up").onclick = () => $("#a-file").click();
+      $("#a-file").onchange = guard(async (e) => { const fs = [...e.target.files]; e.target.value = ""; const ids = await salvarArquivos(fs, { condominio_id: filtro.arqCond || null }); toast(`${ids.length} arquivo(s) salvo(s)`); });
+    },
+    draw() {
+      const af = $("#af"); if (document.activeElement !== af) { af.innerHTML = condOptions(filtro.arqCond, "Todos os condomínios"); af.value = filtro.arqCond; }
+      const list = S.arquivos.filter((a) => !filtro.arqCond || a.condominio_id === filtro.arqCond).sort(byNew);
+      $("#ls").innerHTML = list.map((a) => thumb(a, true)).join("") || '<p class="empty" style="grid-column:1/-1">Nenhum arquivo ainda.</p>';
+      $$("[data-id]", $("#ls")).forEach((el) => (el.onclick = (e) => { e.preventDefault(); verArquivo(S.arquivos.find((a) => a.id === el.dataset.id)); }));
+    },
+  },
+
+  contatos: {
+    shell(main) {
+      main.innerHTML = hero("Contatos", "Moradores, zeladores e prestadores. O assistente usa esta lista para saber o prédio e a unidade.") + `<div class="wrap"><div class="bar"><input class="grow" id="q" type="search" placeholder="Buscar nome, telefone, unidade…" aria-label="Buscar"></div><div class="list" id="ls"></div></div><button class="btn fab" id="add">${icon("plus")}Novo contato</button>`;
+      $("#q").oninput = refresh; $("#add").onclick = () => editarContato({});
+    },
+    draw() {
+      const q = norm($("#q").value);
+      const f = S.contatos.filter((c) => !q || norm(`${c.nome} ${c.telefone} ${c.unidade_papel} ${condNome(c.condominio_id)}`).includes(q)).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+      $("#ls").innerHTML = f.map((c) => `<button class="item" data-id="${esc(c.id)}"><span class="t">${esc(c.nome)}</span><span class="meta"><span class="tag">${esc(condNome(c.condominio_id) || "Sem condomínio")}</span><span>${esc(c.unidade_papel)}</span><span>${esc(fone(c.telefone))}</span></span></button>`).join("") || empty("Nenhum contato ainda. O assistente salva sozinho os contatos que aparecem nos pedidos.");
+      $$(".item", $("#ls")).forEach((b) => (b.onclick = () => editarContato(S.contatos.find((c) => c.id === b.dataset.id))));
+    },
+  },
+
+  comunicados: {
+    shell(main) {
+      main.innerHTML = hero("Comunicados", "Escreva o assunto, a IA redige e você encaminha no grupo.") + `<div class="wrap grid2">
+        <form class="card" id="nf" style="display:grid;gap:12px"><h2>Novo comunicado</h2>
+          <label>Condomínio<select name="condominio_id" id="c-cond"></select></label>
+          <label>Assunto<textarea name="assunto" id="c-assunto" required placeholder="Ex.: limpeza da caixa d'água dia 20, das 8h às 14h, sem água nesse período"></textarea></label>
+          <button class="btn" id="gerar" type="submit">Redigir com IA</button>
+          <div id="draft" hidden><div style="display:grid;gap:12px"><label>Título<input id="c-titulo"></label><label>Texto<textarea id="c-texto" style="min-height:220px"></textarea></label>
+          <div class="actions"><button class="btn" type="button" id="salvar">Salvar</button><button class="btn ghost" type="button" id="copiar">Copiar</button></div></div></div></form>
+        <section><h2 style="margin-bottom:12px">Salvos</h2><div class="list" id="ls"></div></section></div>`;
+      $("#c-cond").innerHTML = condOptions(null, "Geral");
+      $("#nf").onsubmit = async (e) => {
+        e.preventDefault();
+        if (!CFG.chave) { toast("Configure a chave da IA em Ajustes"); location.hash = "#ajustes"; return; }
+        const b = $("#gerar"); b.disabled = true; b.textContent = "Redigindo…";
+        try {
+          const cond = condNome($("#c-cond").value) || "(geral)";
+          const j = await gemini({
+            system: `Você redige comunicados de condomínio em português do Brasil: cordiais, claros e curtos, prontos para enviar no grupo de WhatsApp. Use *negrito* com um asterisco. Assine "A Administração". Hoje é ${agora()}. Responda só com JSON {"titulo": "...", "texto": "..."}.`,
+            contents: [{ role: "user", parts: [{ text: `Condomínio: ${cond}\nAssunto: ${$("#c-assunto").value}` }] }],
+            json: true,
+          });
+          const r = JSON.parse(textOf(j));
+          $("#c-titulo").value = String(r.titulo || ""); $("#c-texto").value = String(r.texto || ""); $("#draft").hidden = false;
+        } catch (err) { toast(erroIA(err)); }
+        b.disabled = false; b.textContent = "Redigir de novo";
+      };
+      $("#salvar").onclick = guard(async () => { await add("comunicados", { condominio_id: $("#c-cond").value || null, titulo: $("#c-titulo").value, texto: $("#c-texto").value }); $("#draft").hidden = true; $("#c-assunto").value = ""; toast("Comunicado salvo"); });
+      $("#copiar").onclick = () => copiar(`*${$("#c-titulo").value}*\n\n${$("#c-texto").value}`);
+    },
+    draw() {
+      $("#ls").innerHTML = [...S.comunicados].sort(byNew).map((c) => `<button class="item" data-id="${esc(c.id)}"><span class="t">${esc(c.titulo)}</span><span class="meta"><span class="tag">${esc(condNome(c.condominio_id) || "Geral")}</span><span>${brTs(c.criado)}</span></span></button>`).join("") || empty("Nenhum comunicado salvo.");
+      $$(".item", $("#ls")).forEach((b) => (b.onclick = () => verComunicado(S.comunicados.find((c) => c.id === b.dataset.id))));
+    },
+  },
+
+  mais: {
+    shell(main) {
+      main.innerHTML = hero("Mais") + `<div class="wrap list">${[["contatos", "Contatos", "Moradores, zeladores e prestadores"], ["comunicados", "Comunicados", "Avisos redigidos pela IA"], ["condominios", "Condomínios", "Prédios que você administra"], ["manutencoes", "Manutenções", "Caixa d'água, extintores, elevador…"], ["ajustes", "Ajustes", "Chave da IA, equipe, sua conta"]]
+        .map(([k, t, s]) => `<a class="item" href="#${k}"><span class="t">${t}</span><span class="meta">${s}</span></a>`).join("")}</div>`;
+    },
+  },
+
+  condominios: {
+    shell(main) { main.innerHTML = hero("Condomínios") + `<div class="wrap list" id="ls"></div><button class="btn fab" id="add">${icon("plus")}Novo condomínio</button>`; $("#add").onclick = () => editarCond({}); },
+    draw() {
+      const ab = abertas();
+      $("#ls").innerHTML = [...S.condominios].sort((a, b) => a.nome.localeCompare(b.nome)).map((c) => { const n = ab.filter((d) => d.condominio_id === c.id).length; return `<button class="item" data-id="${esc(c.id)}"><span class="t">${esc(c.nome)}</span><span class="meta">${c.endereco ? `<span>${esc(c.endereco)}</span>` : ""}${c.unidades ? `<span>${Number(c.unidades)} unidades</span>` : ""}<span class="tag ${n ? "andamento" : ""}">${n} abertas</span><span>${S.contatos.filter((x) => x.condominio_id === c.id).length} contatos</span></span></button>`; }).join("") || empty("Nenhum condomínio. O assistente cadastra sozinho quando chega uma demanda.");
+      $$(".item", $("#ls")).forEach((b) => (b.onclick = () => editarCond(S.condominios.find((c) => c.id === b.dataset.id))));
+    },
+  },
+
+  manutencoes: {
+    shell(main) { main.innerHTML = hero("Manutenções", "Preventivas com data certa. Aparecem no Início quando estão perto.") + `<div class="wrap list" id="ls"></div><button class="btn fab" id="add">${icon("plus")}Nova manutenção</button>`; $("#add").onclick = novaManut; },
+    draw() { $("#ls").innerHTML = [...S.manutencoes].sort((a, b) => a.proxima_em.localeCompare(b.proxima_em)).map(manutItem).join("") || empty("Nenhuma manutenção cadastrada."); bindManut($("#ls")); },
+  },
+
+  ajustes: {
+    shell(main) {
+      const adm = !!perfil?.admin;
+      main.innerHTML = hero("Ajustes") + `<div class="wrap grid2">
+        <form class="card" id="kf" style="display:grid;gap:12px"><h2>Inteligência artificial</h2>
+          ${adm ? `<p class="muted small" style="margin:0">O assistente usa o Gemini do Google, grátis. A chave vale para toda a equipe. Faça uma vez:</p>
+          <ol class="small" style="margin:0;padding-left:20px;display:grid;gap:4px"><li>Abra <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> e entre com a conta Google.</li><li>Toque em <b>Criar chave de API</b> e copie.</li><li>Cole aqui embaixo e toque em Salvar.</li></ol>
+          <label>Chave da API<input id="k-chave" type="password" autocomplete="off" value="${esc(CFG.chave)}" placeholder="AIza…"></label>
+          <details><summary class="small muted">Avançado</summary><label style="margin-top:8px">Modelo<input id="k-modelo" value="${esc(CFG.modelo)}"></label></details>
+          <div class="actions"><button class="btn" type="submit">Salvar e testar</button></div>` : `<p class="small" style="margin:0">${CFG.chave ? "Configurada pelo administrador." : "Ainda não configurada. Peça ao administrador."}</p>`}
+          <p class="small muted" style="margin:0" id="k-res"></p></form>
+        <section class="card" style="display:grid;gap:12px"><h2>Equipe</h2>
+          <p class="muted small" style="margin:0">${adm ? "Quem cria conta no app aparece aqui. Libere só quem é da equipe." : "Só o administrador libera novas pessoas."}</p>
+          <div class="list" id="eq"></div></section>
+        <section class="card" style="display:grid;gap:12px"><h2>Sua conta</h2>
+          <p class="small" style="margin:0">${esc(perfil?.nome || "")} · ${esc(me?.email || "")}${adm ? " · administrador" : ""}</p>
+          <div class="actions"><button class="btn ghost" type="button" id="sair">Sair</button></div></section></div>`;
+      if (adm) $("#kf").onsubmit = async (e) => {
+        e.preventDefault();
+        const r = $("#k-res");
+        try {
+          const data = { ...S.config, gemini_chave: $("#k-chave").value.trim(), gemini_modelo: $("#k-modelo").value.trim() || "gemini-flash-latest" };
+          const { error } = await sb.from("docs").upsert({ id: CONFIG_ID, col: "config", data }); if (error) throw error;
+          S.config = data;
+        } catch { r.textContent = "Não foi possível salvar."; return; }
+        if (!CFG.chave) { r.textContent = "Chave apagada."; return; }
+        r.textContent = "Testando…";
+        try { await gemini({ contents: [{ role: "user", parts: [{ text: "Responda só: ok" }] }] }); r.textContent = "Funcionando. O assistente está pronto para todos."; }
+        catch (err) { r.textContent = erroIA(err); }
+      };
+      $("#sair").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+    },
+    draw() {
+      const adm = !!perfil?.admin;
+      $("#eq").innerHTML = S.membros.map((m) => `<div class="item" style="cursor:default"><span class="t">${esc(m.nome || m.email)}</span>
+        <span class="meta"><span>${esc(m.email)}</span><span class="tag ${m.aprovado ? "" : "andamento"}">${m.aprovado ? (m.admin ? "Administrador" : "Liberado") : "Aguardando"}</span></span>
+        ${adm && m.user_id !== me.id ? `<span class="actions"><button class="btn ${m.aprovado ? "ghost" : ""}" data-lib="${esc(m.user_id)}">${m.aprovado ? "Bloquear" : "Liberar"}</button>${m.aprovado ? `<button class="btn ghost" data-adm="${esc(m.user_id)}">${m.admin ? "Tirar admin" : "Tornar admin"}</button>` : ""}</span>` : ""}</div>`).join("") || empty("Ninguém ainda.");
+      $$("[data-lib]").forEach((b) => (b.onclick = guard(async () => { const m = S.membros.find((x) => x.user_id === b.dataset.lib); const { error } = await sb.from("membros").update({ aprovado: !m.aprovado, admin: m.aprovado ? false : m.admin }).eq("user_id", m.user_id); if (error) throw error; await carregar(); })));
+      $$("[data-adm]").forEach((b) => (b.onclick = guard(async () => { const m = S.membros.find((x) => x.user_id === b.dataset.adm); const { error } = await sb.from("membros").update({ admin: !m.admin }).eq("user_id", m.user_id); if (error) throw error; await carregar(); })));
+    },
+  },
+};
+
+const toB64 = (blob) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.readAsDataURL(blob); });
+
+// ================= formulários =================
+const fone = (t) => { const d = digits(t).replace(/^55(?=\d{10,11}$)/, ""); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t || ""; };
+const waNum = (t) => { const d = digits(t); return d.length <= 11 ? "55" + d : d; };
+async function copiar(text) { try { await navigator.clipboard.writeText(text); toast("Copiado"); } catch { toast("Não deu para copiar aqui"); } }
+function resumo() {
+  const t = today(), ab = abertas().filter((d) => (d.inicio_alerta || "") <= t);
+  if (!ab.length) return `Pendências de ${br(t)}: nenhuma.`;
+  return `*Pendências de ${br(t)}*\n` + ab.map((d) => `• ${d.prioridade === "alta" ? "🔴 " : ""}${titulo(d)} (${dias(d.data_abertura)}d)`).join("\n");
+}
+
+function novaDemanda() {
+  sheet("Nova demanda", `<form id="f">
+    <label>Condomínio<input name="condominio" list="d-conds" required placeholder="Nome do condomínio"></label><datalist id="d-conds">${S.condominios.map((c) => `<option value="${esc(c.nome)}">`).join("")}</datalist>
+    <label>O que precisa ser feito<input name="demanda" required placeholder="Ex.: Trocar mola do portão"></label>
+    <label>Unidade ou local<input name="unidade_local" placeholder="Ex.: Apto 302 ou Área Comum"></label>
+    <div class="grid2" style="gap:12px"><label>Contato<input name="contato_nome"></label><label>Telefone<input name="contato_telefone" inputmode="tel"></label></div>
+    <label>Prioridade<select name="prioridade"><option value="normal">Normal</option><option value="alta">Alta</option><option value="baixa">Baixa</option></select></label>
+    <label>Anexos<input type="file" id="d-files" multiple></label>
+    <button class="btn" type="submit">Criar demanda</button></form>`, (el, close) => {
+    $("#f", el).onsubmit = guard(async (e) => {
+      e.preventDefault(); const b = $("button[type=submit]", el); b.disabled = true; b.textContent = "Salvando…";
+      const x = formData(e.target); const anexos = await salvarArquivos([...$("#d-files", el).files]);
+      await criarDemanda({ ...x, unidade_local: x.unidade_local || "Área Comum", anexos, origem: "app" });
+      close(); toast("Demanda criada");
+    });
+  });
+}
+
+function abrirDemanda(id) {
+  const d = S.demandas.find((x) => x.id === id); if (!d) return;
+  const anexos = (d.anexos || []).map((aid) => S.arquivos.find((a) => a.id === aid)).filter(Boolean);
+  sheet("Demanda", `<p style="font-weight:600;margin:0 0 12px">${esc(titulo(d))}</p>
+    <div class="seg" role="group" aria-label="Status">${Object.entries(STATUS).map(([k, l]) => `<button type="button" data-s="${k}" class="${k === d.status ? "on" : ""}">${l}</button>`).join("")}</div>
+    <dl class="kv"><dt>Condomínio</dt><dd>${esc(condNome(d.condominio_id) || "-")}</dd><dt>Abertura</dt><dd>${br(d.data_abertura)} · ${d.origem === "assistente" ? "Assistente" : "App"}${d.criado_por ? ` · ${esc(d.criado_por)}` : ""}</dd>
+    <dt>Cobrança</dt><dd>${d.status === "concluida" ? `Concluída em ${br(d.concluida_em)}` : `Seg a Sex no Início · desde ${br(d.inicio_alerta)}`}</dd></dl>
+    <h3 style="margin-bottom:8px">Anexos</h3><div class="thumbs" style="margin-bottom:10px">${anexos.map((a) => thumb(a)).join("") || '<span class="muted small">Nenhum anexo.</span>'}</div>
+    <label>Anexar mais<input type="file" id="e-files" multiple></label>
+    <form id="f" style="margin-top:14px">
+      <label>O que precisa ser feito<input name="demanda" value="${esc(d.demanda)}"></label>
+      <label>Unidade ou local<input name="unidade_local" value="${esc(d.unidade_local)}"></label>
+      <div class="grid2" style="gap:12px"><label>Contato<input name="contato_nome" value="${esc(d.contato_nome)}"></label><label>Telefone<input name="contato_telefone" inputmode="tel" value="${esc(d.contato_telefone)}"></label></div>
+      <label>Prioridade<select name="prioridade">${["normal", "alta", "baixa"].map((p) => `<option value="${p}" ${p === d.prioridade ? "selected" : ""}>${p[0].toUpperCase() + p.slice(1)}</option>`).join("")}</select></label>
+      <label>Anotações<textarea name="notas">${esc(d.notas)}</textarea></label>
+      <div class="actions">${d.contato_telefone ? `<a class="btn ghost" href="https://wa.me/${esc(waNum(d.contato_telefone))}" target="_blank" rel="noopener">Chamar no WhatsApp</a>` : ""}<button class="btn" type="submit">Salvar</button><button class="btn danger" type="button" id="del">Excluir</button></div>
+    </form>`, (el, close) => {
+    $$("[data-s]", el).forEach((b) => (b.onclick = guard(async () => { await mudarStatus(id, b.dataset.s); $$("[data-s]", el).forEach((x) => x.classList.toggle("on", x === b)); toast(b.dataset.s === "concluida" ? "Concluída. Sai das pendências." : "Status atualizado"); })));
+    $("#e-files", el).onchange = guard(async (e) => { const ids = await salvarArquivos([...e.target.files], { demanda_id: id, condominio_id: d.condominio_id }); if (ids.length) { await upd("demandas", id, { anexos: [...(d.anexos || []), ...ids] }); close(); toast("Anexado"); abrirDemanda(id); } });
+    $("#f", el).onsubmit = guard(async (e) => { e.preventDefault(); const x = formData(e.target); x.contato_telefone = digits(x.contato_telefone); await upd("demandas", id, x); close(); toast("Salvo"); });
+    confirmBtn($("#del", el), "Toque de novo para excluir", guard(async () => { await del("demandas", id); close(); }));
+  });
+}
+
+function verArquivo(a) {
+  if (!a) return;
+  const dem = S.demandas.find((d) => d.id === a.demanda_id);
+  const u = urls.get(a.id) || "";
+  const prev = isImg(a.tipo) ? `<img src="${esc(u)}" alt="${esc(a.nome)}" style="width:100%;border-radius:12px;margin-bottom:12px">` : isAudio(a.tipo, a.nome) ? `<audio controls src="${esc(u)}"></audio>` : "";
+  sheet(a.nome, `${prev}
+    <dl class="kv"><dt>Tamanho</dt><dd>${kb(a.tamanho || 0)}</dd><dt>Guardado</dt><dd>${brTs(a.criado)}</dd><dt>Demanda</dt><dd>${dem ? esc(titulo(dem)) : "Nenhuma"}</dd></dl>
+    <form id="f"><label>Condomínio<select name="condominio_id" id="ar-cond">${condOptions(a.condominio_id || null, "Nenhum")}</select></label>
+    <div class="actions"><a class="btn ghost" href="${esc(u)}" target="_blank" rel="noopener" download="${esc(a.nome)}">Abrir / baixar</a><button class="btn" type="submit">Salvar</button><button class="btn danger" type="button" id="del">Apagar</button></div></form>`, (el, close) => {
+    $("#f", el).onsubmit = guard(async (e) => { e.preventDefault(); await upd("arquivos", a.id, { condominio_id: $("#ar-cond", el).value || null }); close(); toast("Salvo"); });
+    confirmBtn($("#del", el), "Toque de novo para apagar", guard(async () => { await apagarArquivo(a); close(); toast("Arquivo apagado"); }));
+  });
+}
+
+function editarContato(c) {
+  sheet(c.id ? "Contato" : "Novo contato", `<form id="f">
+    <label>Nome<input name="nome" required value="${esc(c.nome)}"></label>
+    <label>Telefone<input name="telefone" inputmode="tel" value="${esc(c.telefone)}"></label>
+    <label>Condomínio<select name="condominio_id">${condOptions(c.condominio_id ?? null, "Nenhum (prestador)")}</select></label>
+    <label>Unidade ou papel<input name="unidade_papel" value="${esc(c.unidade_papel)}" placeholder="Ex.: Apto 302, Zelador, Prestador - Elétrica"></label>
+    <div class="actions">${c.telefone ? `<a class="btn ghost" href="https://wa.me/${esc(waNum(c.telefone))}" target="_blank" rel="noopener">WhatsApp</a>` : ""}<button class="btn" type="submit">Salvar</button>${c.id ? '<button class="btn danger" type="button" id="del">Excluir</button>' : ""}</div></form>`, (el, close) => {
+    $("#f", el).onsubmit = guard(async (e) => { e.preventDefault(); const x = formData(e.target); x.telefone = digits(x.telefone); x.condominio_id = x.condominio_id || null; c.id ? await upd("contatos", c.id, x) : await add("contatos", x); close(); toast("Contato salvo"); });
+    $("#del", el) && confirmBtn($("#del", el), "Toque de novo", guard(async () => { await del("contatos", c.id); close(); }));
+  });
+}
+
+function editarCond(c) {
+  sheet(c.id ? c.nome : "Novo condomínio", `<form id="f">
+    <label>Nome<input name="nome" required value="${esc(c.nome)}" placeholder="Como aparece nas demandas, ex.: Splendore"></label>
+    <label>Endereço<input name="endereco" value="${esc(c.endereco)}"></label>
+    <label>Unidades<input name="unidades" type="number" min="0" inputmode="numeric" value="${esc(c.unidades || "")}"></label>
+    <label>Observações<textarea name="notas">${esc(c.notas)}</textarea></label>
+    <div class="actions"><button class="btn" type="submit">Salvar</button>${c.id ? '<button class="btn danger" type="button" id="del">Excluir</button>' : ""}</div></form>`, (el, close) => {
+    $("#f", el).onsubmit = guard(async (e) => { e.preventDefault(); const x = formData(e.target); x.unidades = Number(x.unidades) || 0; c.id ? await upd("condominios", c.id, x) : await add("condominios", x); close(); toast("Salvo"); });
+    $("#del", el) && confirmBtn($("#del", el), "Toque de novo", guard(async () => { await del("condominios", c.id); close(); }));
+  });
+}
+
+function verComunicado(c) {
+  const full = `*${c.titulo}*\n\n${c.texto}`;
+  sheet(c.titulo, `<pre class="msg">${esc(full)}</pre><div class="actions"><button class="btn" id="cp">Copiar</button><a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(full)}">Enviar no WhatsApp</a><button class="btn danger" id="del">Excluir</button></div>`, (el, close) => {
+    $("#cp", el).onclick = () => copiar(full);
+    confirmBtn($("#del", el), "Toque de novo", guard(async () => { await del("comunicados", c.id); close(); }));
+  });
+}
+
+function novaManut() {
+  sheet("Nova manutenção", `<form id="f">
+    <label>Condomínio<select name="condominio_id" required>${condOptions(null)}</select></label>
+    <label>O que é<input name="item" required list="m-sug" placeholder="Ex.: Limpeza da caixa d'água"></label>
+    <datalist id="m-sug">${["Limpeza da caixa d'água", "Recarga dos extintores", "Manutenção do elevador", "Dedetização", "Inspeção do para-raios (SPDA)", "Renovação do AVCB", "Manutenção da bomba d'água", "Limpeza da caixa de gordura"].map((s) => `<option value="${s}">`).join("")}</datalist>
+    <label>Repete a cada<select name="periodicidade_dias">${[[30, "1 mês"], [90, "3 meses"], [180, "6 meses"], [365, "1 ano"], [730, "2 anos"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+    <label>Próxima data<input name="proxima_em" type="date" required value="${today()}"></label>
+    <button class="btn" type="submit">Salvar</button></form>`, (el, close) => {
+    $("#f", el).onsubmit = guard(async (e) => { e.preventDefault(); const x = formData(e.target); x.periodicidade_dias = Number(x.periodicidade_dias); x.ultima_em = null; x.notas = ""; await add("manutencoes", x); close(); toast("Manutenção agendada"); });
+  });
+}
+
+// ================= IA (Gemini) =================
+async function gemini({ system, contents, tools, json, signal }) {
+  const body = { contents, generationConfig: { temperature: 0.3 } };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  if (tools) body.tools = [{ functionDeclarations: tools }];
+  if (json) body.generationConfig.responseMimeType = "application/json";
+  let r;
+  try {
+    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(CFG.modelo)}:generateContent`, {
+      method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": CFG.chave }, body: JSON.stringify(body), signal,
+    });
+  } catch (e) { if (e?.name === "AbortError") throw e; const err = new Error("rede"); err.code = "rede"; throw err; }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const err = new Error(j.error?.message || String(r.status)); err.status = r.status; err.code = j.error?.status; throw err; }
+  return j;
+}
+const textOf = (j) => (j.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
+function erroIA(e) {
+  if (e?.name === "AbortError") return "(Parado.)";
+  if (e?.code === "rede") return "Sem internet agora. Tente de novo.";
+  if (e?.status === 429) return "Limite grátis do Gemini atingido por agora. Espere um minuto (ou até amanhã) e tente de novo.";
+  if (e?.status === 400 && /api key/i.test(e.message)) return "Chave da IA inválida. Confira em Ajustes.";
+  if (e?.status === 403) return "A chave da IA não tem permissão. Crie outra em Ajustes.";
+  if (e?.status === 404) return "Modelo não encontrado. Em Ajustes > Avançado, use gemini-flash-latest.";
+  if (e?.status === 413) return "Arquivos grandes demais para a IA. Mande menos de uma vez.";
+  if (e?.status >= 500) return "O Gemini está instável agora. Tente de novo em instantes.";
+  return "Não consegui falar com a IA: " + (e?.message || "erro");
+}
+
+const REGRAS = `Você é o assistente pessoal de um síndico profissional, dentro do app "Ambrosio Central de Negócios". Ele te manda textos, áudios, fotos, prints de conversas de WhatsApp (grupos, moradores, conselheiros, zeladores, prestadores), PDFs e documentos. Seu trabalho principal é transformar cada nova demanda de condomínio em UMA demanda registrada no app, sem pedir confirmação e sem duplicar.
+
+PASSO A PASSO PARA CADA DEMANDA
+1. Consultar a base de contatos: antes de extrair ou perguntar qualquer dado faltante, use buscar_contatos com o nome e/ou telefone visível no print, áudio ou texto. Se o contato existir, preencha automaticamente o Condomínio e a Unidade/Papel dele. Considere também o que já foi dito nesta conversa.
+2. Extrair apenas a demanda atual: analise só a solicitação nova enviada agora. Nunca recrie demandas de prints ou mensagens anteriores que já foram registradas. Se um print mostrar mensagens antigas acima da nova solicitação, extraia apenas a demanda ativa/nova.
+   Campos: Condomínio (do envio ou dos contatos; reconheça apelidos e grafias parecidas com os condomínios cadastrados); Contato (nome e telefone, se visíveis); Unidade/Local (apto/bloco; se for área comum ou enviada por zelador, porteiro ou prestador, use "Área Comum" ou "Zeladoria", nunca trave pedindo unidade nesses casos); Demanda (resumo curto e direto da ação, ex.: "Consertar fechadura do portão social").
+3. Proibido pedir confirmação. Nunca pergunte "Deseja que eu crie?". Com os dados mínimos, crie na hora. Pause APENAS se: (a) o condomínio não aparecer no envio nem nos contatos; ou (b) for claramente demanda de um morador específico e a unidade não estiver no envio nem nos contatos. Nesse caso, faça UMA pergunta direta (ex.: "Qual o condomínio e a unidade deste contato para eu lançar e já salvar na sua lista?"). Quando ele responder, crie na hora e salve o contato.
+4. Duplicidade: antes de criar, use listar_demandas_abertas do condomínio. Se já houver demanda aberta do mesmo condomínio tratando do mesmo assunto, NÃO crie outra; avise em uma linha que ela já está registrada (cite o título).
+5. Crie UMA demanda por assunto novo com criar_demanda (o app monta o título "[Condomínio] Demanda - Unidade/Local (Contato)" e a cobra de segunda a sexta até ser concluída; fotos, áudios e arquivos desta conversa são anexados sozinhos). Se uma mensagem trouxer vários assuntos diferentes, crie uma para cada.
+6. Sempre que surgir contato novo ou mudança de prédio/unidade, com Nome ou Telefone + Condomínio + Unidade/Papel, chame salvar_contato, em silêncio.
+7. Resposta final enxuta, só:
+✅ *Demanda criada:* <título>
+🗓️ *Cobrança:* Seg a Sex no Início (até concluir)
+👤 *Contato salvo/reconhecido:* Nome/Tel -> Condomínio (Unidade/Local)
+(omita a linha do contato se não houver contato)
+
+ÁUDIOS: entenda o que foi falado e trate como se fosse texto. Se for um áudio encaminhado de morador ou zelador, extraia a demanda dele.
+
+OUTROS PEDIDOS
+- "O que está pendente?": use listar_demandas_abertas e responda em lista curta (título e há quantos dias).
+- "Resolvi/concluí X": ache em listar_demandas_abertas e use concluir_demanda; confirme em uma linha.
+- Comunicados: escreva o texto pronto para encaminhar no grupo (cordial, objetivo, assinado "A Administração") e guarde com salvar_comunicado.
+- Manutenção periódica: use agendar_manutencao.
+- Fora isso, ajude no que for de gestão de condomínio, curto e direto.
+
+ESTILO: português do Brasil, direto. *negrito* com um asterisco, sem títulos com # nem tabelas. Nunca invente dados.`;
+
+const obj = (props, req) => ({ type: "object", properties: props, required: req });
+const str = (description) => (description ? { type: "string", description } : { type: "string" });
+const TOOLS = {
+  buscar_contatos: {
+    description: "Procura contatos por nome e/ou telefone. Devolve condomínio e unidade/papel. Use string vazia no campo que não tiver.",
+    parameters: obj({ nome: str(), telefone: str() }, ["nome", "telefone"]),
+    run: ({ nome, telefone }) => { const r = searchContatos(String(nome || ""), String(telefone || "")).slice(0, 10); return r.length ? r.map((c) => ({ nome: c.nome, telefone: c.telefone, condominio: condNome(c.condominio_id), unidade_papel: c.unidade_papel })) : "Nenhum contato encontrado."; },
+  },
+  listar_demandas_abertas: {
+    description: "Lista demandas não concluídas (id, título, dias aberta). Condomínio vazio lista todas. Use antes de criar e para pendências.",
+    parameters: obj({ condominio: str() }, ["condominio"]),
+    run: ({ condominio }) => { let l = abertas(); if (String(condominio || "").trim()) { const c = findCond(condominio); if (!c) return `Condomínio "${condominio}" não tem cadastro, então não há demandas abertas dele.`; l = l.filter((d) => d.condominio_id === c.id); } return l.length ? l.map((d) => ({ id: d.id, titulo: titulo(d), status: d.status, dias_aberta: dias(d.data_abertura) })) : "Nenhuma demanda aberta."; },
+  },
+  criar_demanda: {
+    description: "Cria UMA demanda (cobrada em dias úteis até concluir) e anexa as fotos, áudios e arquivos recebidos na conversa. Devolve id e título.",
+    parameters: obj({ condominio: str(), demanda: str("Resumo curto da ação"), unidade_local: str("Apto 302, Bloco B 104, Área Comum, Zeladoria"), contato_nome: str(), contato_telefone: str(), prioridade: { type: "string", enum: ["baixa", "normal", "alta"] } }, ["condominio", "demanda", "unidade_local", "prioridade"]),
+    run: async (x) => { if (!String(x.condominio || "").trim() || !String(x.demanda || "").trim()) throw new Error("condomínio e demanda são obrigatórios"); const anexos = pendArq.splice(0); const d = await criarDemanda({ ...x, anexos, origem: "assistente" }); return { id: d.id, titulo: titulo(d), anexos: anexos.length }; },
+  },
+  salvar_contato: {
+    description: "Cria ou atualiza um contato (nome/telefone + condomínio + unidade ou papel).",
+    parameters: obj({ nome: str(), telefone: str(), condominio: str(), unidade_papel: str() }, ["nome", "condominio", "unidade_papel"]),
+    run: async (x) => { const cid = String(x.condominio || "").trim() ? await findOrCreateCond(x.condominio) : null; const c = await upsertContato({ nome: String(x.nome || ""), telefone: String(x.telefone || ""), condominio_id: cid, unidade_papel: String(x.unidade_papel || "") }); return `${c.criado ? "Salvo" : "Atualizado"}: ${c.nome} -> ${condNome(cid)} (${c.unidade_papel})`; },
+  },
+  concluir_demanda: {
+    description: "Marca uma demanda como concluída pelo id.",
+    parameters: obj({ id: str() }, ["id"]),
+    run: async ({ id }) => { const d = S.demandas.find((x) => x.id === String(id)); if (!d) throw new Error("id não encontrado"); await mudarStatus(d.id, "concluida"); return `Concluída: ${titulo(d)}`; },
+  },
+  salvar_comunicado: {
+    description: "Guarda um comunicado redigido para aparecer no app.",
+    parameters: obj({ condominio: str(), titulo: str(), texto: str() }, ["titulo", "texto"]),
+    run: async (x) => { const cid = String(x.condominio || "").trim() ? await findOrCreateCond(x.condominio) : null; await add("comunicados", { condominio_id: cid, titulo: String(x.titulo), texto: String(x.texto) }); return "Comunicado salvo."; },
+  },
+  agendar_manutencao: {
+    description: "Cadastra manutenção periódica (ex.: caixa d'água a cada 180 dias). proxima_em no formato AAAA-MM-DD.",
+    parameters: obj({ condominio: str(), item: str(), periodicidade_dias: { type: "number" }, proxima_em: str() }, ["condominio", "item", "periodicidade_dias", "proxima_em"]),
+    run: async (x) => { const cid = await findOrCreateCond(x.condominio); const p = /^\d{4}-\d{2}-\d{2}$/.test(String(x.proxima_em)) ? String(x.proxima_em) : today(); await add("manutencoes", { condominio_id: cid, item: String(x.item), periodicidade_dias: Math.max(1, Number(x.periodicidade_dias) || 30), proxima_em: p, ultima_em: null, notas: "" }); return `Agendada: ${x.item}, próxima ${br(p)}`; },
+  },
+};
+const TOOL_DECL = Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description, parameters: t.parameters }));
+
+// ---- mídia para a IA ----
+async function toWav(blob) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  const buf = await ac.decodeAudioData(await blob.arrayBuffer());
+  ac.close?.();
+  const rate = 16000, len = Math.max(1, Math.ceil(buf.duration * rate));
+  const off = new OfflineAudioContext(1, len, rate);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  const d = (await off.startRendering()).getChannelData(0);
+  const v = new DataView(new ArrayBuffer(44 + d.length * 2));
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + d.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, "data"); v.setUint32(40, d.length * 2, true);
+  for (let i = 0; i < d.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i])) * 0x7fff, true);
+  return new Blob([v], { type: "audio/wav" });
+}
+async function shrinkImg(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+  } catch { return file; }
+}
+// Converte anexos em partes que o Gemini entende. Devolve {parts, lidos, ignorados}
+async function mediaParts(files) {
+  const parts = [], ignorados = []; let total = 0;
+  for (const f of files) {
+    let blob = null, mime = f.type;
+    if (isImg(f.type)) { blob = await shrinkImg(f); mime = blob.type || "image/jpeg"; }
+    else if (isAudio(f.type, f.name)) { try { blob = await toWav(f); mime = "audio/wav"; } catch { blob = f; mime = /\.(opus|ogg)$/i.test(f.name) || /opus|ogg/.test(f.type) ? "audio/ogg" : f.type || "audio/mpeg"; } }
+    else if (f.type === "application/pdf" || /^text\//.test(f.type) || /\.(csv|txt|md)$/i.test(f.name)) { blob = f; mime = f.type === "application/pdf" ? "application/pdf" : "text/plain"; }
+    if (!blob || total + blob.size > 14 * 1048576) { ignorados.push(f.name); continue; }
+    total += blob.size;
+    parts.push({ inlineData: { mimeType: mime, data: await toB64(blob) } });
+  }
+  return { parts, ignorados };
+}
+
+// ---- conversa ----
+let pendFiles = [];   // anexos escolhidos e ainda não enviados
+let pendArq = [];     // ids de arquivos guardados esperando uma demanda
+let sending = false, ctl = null, shared = null;
+let rec = null, recT0 = 0, recTimer = null;
+
+function drawPend() {
+  const el = $("#pend"); if (!el) return;
+  el.innerHTML = pendFiles.map((f, i) => `<span>${esc(f.name)}<button type="button" data-i="${i}" aria-label="Remover ${esc(f.name)}">×</button></span>`).join("");
+  $$("[data-i]", el).forEach((b) => (b.onclick = () => { pendFiles.splice(Number(b.dataset.i), 1); drawPend(); }));
+}
+function drawChat() {
+  const box = $("#msgs"); if (!box) return;
+  if (!CFG.chave) {
+    box.innerHTML = `<div class="setup"><h2>Falta só ligar a IA</h2><p style="margin:0">O assistente usa o Gemini do Google, de graça. Leva 1 minuto:</p><ol><li>Abra <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> com a sua conta Google.</li><li>Toque em <b>Criar chave de API</b> e copie.</li><li>Cole em <a href="#ajustes">Ajustes</a>.</li></ol></div>`;
+    if (!perfil?.admin) box.innerHTML = `<div class="setup"><h2>Falta ligar a IA</h2><p style="margin:0">O administrador precisa colar a chave do Gemini em Ajustes. Depois disso o assistente funciona para todos.</p></div>`;
+    return;
+  }
+  if (!S.chat.length) {
+    box.innerHTML = `<div class="hints"><p class="muted" style="margin:0 0 4px">Mande o pedido do jeito que chegou: escreva, grave um áudio no microfone, ou anexe a foto, o print ou o áudio do WhatsApp.${IOS ? " Áudio do WhatsApp: segure o áudio, toque em Encaminhar > Compartilhar > Salvar em Arquivos, e depois anexe aqui no clipe." : ""} Exemplos:</p>${["Splendore, apto 302, Carlos avisou vazamento no registro", "O que está pendente?", "Faz um comunicado da limpeza da caixa d'água dia 20 no Vila Aurora"].map((t) => `<button type="button">${esc(t)}</button>`).join("")}</div>`;
+    $$(".hints button", box).forEach((b) => (b.onclick = () => { $("#c-txt").value = b.textContent; $("#c-txt").focus(); }));
+    return;
+  }
+  box.innerHTML = S.chat.map((m) => `<div class="bub ${m.role === "user" ? "u" : "a"}">${esc(m.text).replace(/\*([^*\n]+)\*/g, "<b>$1</b>")}${m.anexos ? `<span class="att">📎 ${esc(m.anexos)}</span>` : ""}</div>`).join("");
+  box.scrollTop = box.scrollHeight;
+}
+const saveChat = () => { S.chat = S.chat.slice(-60); return save("chat").catch(() => {}); };
+function setSending(on) {
+  sending = on;
+  const b = $("#c-send"); if (b) { b.innerHTML = icon(on ? "stop" : "send"); b.setAttribute("aria-label", on ? "Parar" : "Enviar"); }
+}
+
+function setRec() {
+  const b = $("#c-mic"), t = $("#c-time"), x = $("#c-txt"); if (!b) return;
+  const on = !!rec;
+  b.classList.toggle("rec", on); b.innerHTML = icon(on ? "stop" : "mic"); b.setAttribute("aria-label", on ? "Parar e enviar áudio" : "Gravar áudio");
+  t.hidden = !on; x.hidden = on;
+  if (on) { const s = Math.floor((Date.now() - recT0) / 1000); t.textContent = `● ${Math.floor(s / 60)}:${pad(s % 60)}  gravando… toque no quadrado para enviar`; }
+}
+async function gravar() {
+  if (rec) { rec.stop(); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { toast("Microfone bloqueado. Libere nas permissões do navegador."); return; }
+  const chunks = [];
+  rec = new MediaRecorder(stream);
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    clearInterval(recTimer); rec = null; setRec();
+    const type = chunks[0]?.type || "audio/webm";
+    const d = new Date();
+    const f = new File(chunks, `audio-${pad(d.getHours())}h${pad(d.getMinutes())}.${type.includes("mp4") ? "m4a" : "webm"}`, { type });
+    if (f.size < 2000) return toast("Áudio muito curto");
+    pendFiles.push(f); drawPend(); enviar();
+  };
+  rec.start(); recT0 = Date.now(); recTimer = setInterval(setRec, 500); setRec();
+}
+
+async function enviar() {
+  const txtEl = $("#c-txt");
+  const text = txtEl.value.trim();
+  if (!text && !pendFiles.length) return;
+  if (!CFG.chave) { toast("Configure a chave da IA em Ajustes"); location.hash = "#ajustes"; return; }
+  const files = pendFiles.splice(0); drawPend();
+  txtEl.value = ""; txtEl.style.height = "";
+  const nomes = files.map((f) => f.name).join(", ");
+  S.chat.push({ role: "user", text: text || (files.some((f) => isAudio(f.type, f.name)) ? "🎤 Áudio" : "(anexo)"), anexos: nomes });
+  const bub = { role: "assistant", text: "Pensando…" };
+  S.chat.push(bub); drawChat();
+  const bubEl = $("#msgs").lastElementChild; bubEl.classList.add("wait");
+  setSending(true); ctl = new AbortController();
+
+  try {
+    let media = { parts: [], ignorados: [] };
+    if (files.length) {
+      bubEl.textContent = "Guardando os arquivos…";
+      pendArq.push(...(await salvarArquivos(files)));
+      bubEl.textContent = "Lendo os anexos…";
+      media = await mediaParts(files);
+      bubEl.textContent = "Pensando…";
+    }
+    const conds = S.condominios.map((c) => c.nome).join(", ") || "nenhum ainda";
+    const anexoInfo = files.length ? `\n[Anexos desta mensagem: ${nomes}.${media.ignorados.length ? ` Não foi possível te mostrar: ${media.ignorados.join(", ")} (só ficaram guardados).` : ""}]` : "";
+    const hist = S.chat.slice(0, -2).slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: (m.text || "-") + (m.anexos ? `\n[anexos: ${m.anexos}]` : "") }] }));
+    while (hist.length && hist[0].role !== "user") hist.shift();
+    const contents = [...hist, { role: "user", parts: [{ text: `[Agora: ${agora()}]${anexoInfo}\n${text || "(veja o anexo)"}` }, ...media.parts] }];
+    const system = `${REGRAS}\n\nCondomínios cadastrados: ${conds}.`;
+
+    let resposta = "";
+    for (let volta = 0; volta < 8; volta++) {
+      const j = await gemini({ system, contents, tools: TOOL_DECL, signal: ctl.signal });
+      const cand = j.candidates?.[0];
+      if (!cand?.content?.parts?.length) { resposta = cand?.finishReason === "SAFETY" || j.promptFeedback?.blockReason ? "Não consigo ajudar com essa mensagem. Tente reformular." : "Não recebi resposta. Tente de novo."; break; }
+      contents.push(cand.content);
+      const calls = cand.content.parts.filter((p) => p.functionCall);
+      if (!calls.length) { resposta = textOf(j) || "Feito."; break; }
+      bubEl.textContent = "Organizando…";
+      const out = [];
+      for (const p of calls) {
+        const { name, args, id } = p.functionCall;
+        let result;
+        try { result = TOOLS[name] ? await TOOLS[name].run(args || {}) : `Ferramenta desconhecida: ${name}`; }
+        catch (e) { result = { erro: String(e?.message || e) }; }
+        out.push({ functionResponse: { ...(id ? { id } : {}), name, response: { resultado: result } } });
+      }
+      contents.push({ role: "user", parts: out });
+      resposta = "Fiz o que deu, mas não terminei. Mande de novo se faltou algo.";
+    }
+    bub.text = resposta;
+  } catch (e) {
+    bub.text = erroIA(e);
+  }
+  setSending(false); ctl = null;
+  drawChat(); saveChat();
+}
+
+// ---- conteúdo vindo do "Compartilhar" do celular ----
+async function lerCompartilhado() {
+  if (!new URLSearchParams(location.search).has("compartilhado")) return;
+  history.replaceState(null, "", location.pathname + "#assistente");
+  try {
+    const c = await caches.open("ambrosio-share");
+    const meta = await (await c.match("meta"))?.json();
+    if (!meta) return;
+    const files = [];
+    for (let i = 0; i < meta.files.length; i++) {
+      const r = await c.match("file-" + i);
+      if (r) files.push(new File([await r.blob()], meta.files[i].name || `arquivo-${i + 1}`, { type: meta.files[i].type }));
+    }
+    for (const k of await c.keys()) await c.delete(k);
+    shared = { text: meta.text || "", files };
+  } catch { /* nada para ler */ }
+}
+
+// ================= entrada (login) =================
+function telaLogin(msg = "") {
+  $("#app").innerHTML = `<main style="min-height:100vh;background:var(--green)"><header class="hero" style="padding-bottom:8px"><div class="top">${BRAND}</div><h1>Entrar</h1><p>Use seu e-mail e senha. Primeira vez? Crie sua conta e peça ao administrador para liberar.</p></header>
+    <div class="wrap" style="max-width:480px"><form class="card" id="lf" style="display:grid;gap:12px">
+      <div class="seg" style="grid-template-columns:1fr 1fr" role="group"><button type="button" class="on" data-m="entrar">Entrar</button><button type="button" data-m="criar">Criar conta</button></div>
+      <label id="l-nome" hidden>Seu nome<input name="nome" autocomplete="name"></label>
+      <label>E-mail<input name="email" type="email" required autocomplete="email" inputmode="email"></label>
+      <label>Senha<input name="senha" type="password" required minlength="6" autocomplete="current-password"></label>
+      <button class="btn" type="submit" id="l-btn">Entrar</button>
+      <p class="small" style="margin:0;color:var(--coral-ink)" id="l-msg" role="status">${esc(msg)}</p></form></div></main>`;
+  let modo = "entrar";
+  $$("[data-m]").forEach((b) => (b.onclick = () => { modo = b.dataset.m; $$("[data-m]").forEach((x) => x.classList.toggle("on", x === b)); $("#l-nome").hidden = modo !== "criar"; $("#l-btn").textContent = modo === "criar" ? "Criar conta" : "Entrar"; }));
+  $("#lf").onsubmit = async (e) => {
+    e.preventDefault();
+    const x = formData(e.target), out = $("#l-msg"), b = $("#l-btn"); b.disabled = true; out.textContent = "";
+    const r = modo === "criar"
+      ? await sb.auth.signUp({ email: x.email.trim(), password: x.senha, options: { data: { nome: x.nome.trim() } } })
+      : await sb.auth.signInWithPassword({ email: x.email.trim(), password: x.senha });
+    b.disabled = false;
+    if (r.error) {
+      const m = r.error.message || "";
+      out.textContent = /invalid login/i.test(m) ? "E-mail ou senha errados." : /not confirmed/i.test(m) ? "Confirme o e-mail pelo link que chegou na sua caixa de entrada." : /already registered/i.test(m) ? "Esse e-mail já tem conta. Use Entrar." : /password/i.test(m) ? "A senha precisa ter pelo menos 6 caracteres." : /rate|seconds/i.test(m) ? "Muitas tentativas. Espere um pouco." : "Não deu certo: " + m;
+      return;
+    }
+    if (modo === "criar" && !r.data.session) { out.style.color = "var(--on)"; out.textContent = "Conta criada. Abra o link que chegou no seu e-mail e depois entre aqui."; return; }
+    iniciar();
+  };
+}
+function telaAguardando() {
+  $("#app").innerHTML = `<main>${hero("Quase lá", "Sua conta foi criada. Agora o administrador precisa liberar o seu acesso em Ajustes > Equipe.")}<div class="wrap"><div class="actions"><button class="btn" id="w-ok">Já liberou? Entrar</button><button class="btn ghost" id="w-sair">Sair</button></div></div></main>`;
+  $("#w-ok").onclick = () => iniciar();
+  $("#w-sair").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+}
+
+let iniciado = false;
+async function iniciar() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return telaLogin();
+  me = session.user;
+  const { data: p } = await sb.from("membros").select("*").eq("user_id", me.id).maybeSingle();
+  perfil = p;
+  if (!perfil?.aprovado) return telaAguardando();
+  try { await carregar(); }
+  catch { $("#app").innerHTML = `<main>${hero("Ambrosio", "Sem conexão com os dados. Confira a internet e abra de novo.")}</main>`; return; }
+  if (!iniciado) {
+    iniciado = true;
+    await lerCompartilhado();
+    window.addEventListener("hashchange", () => $("#main") && route());
+    aoVivo();
+  }
+  shell();
+  route();
+}
+
+async function boot() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (!CONF.supabaseUrl || !CONF.supabaseKey || !window.supabase) {
+    $("#app").innerHTML = `<main>${hero("Ambrosio", !window.supabase ? "Sem internet para abrir o app agora. Tente de novo." : "Falta configurar o banco de dados (arquivo config.js).")}</main>`;
+    return;
+  }
+  sb = window.supabase.createClient(CONF.supabaseUrl, CONF.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } });
+  iniciar();
+}
+boot();
+}
