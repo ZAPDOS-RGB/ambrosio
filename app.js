@@ -974,12 +974,18 @@ async function tentarIA(cfg, req) {
   throw e;
 }
 const ultimoModelo = {};
+const castigo = new Map(); // IA que falhou feio -> até quando ir para o fim da fila
+// Já descobre os modelos ao abrir o app, para a primeira mensagem não esperar por isso.
+function aquecerIAs() { for (const cfg of iasAtivas()) modelos(cfg).catch((e) => { if (e.code === "bloqueio" || e.status === 504) castigo.set(cfg.id, Date.now() + 10 * 60e3); }); }
 // Tenta as IAs na ordem dos Ajustes (começando pela última que funcionou) até uma responder.
 async function ia(req) {
   const lista = iasAtivas();
   if (!lista.length) throw falha(0, "nenhuma IA configurada", { code: "sem-ia" });
   if (Date.now() > iaOkAte) iaOk = "";
-  const ordem = [...lista].sort((a, b) => (b.id === iaOk) - (a.id === iaOk));
+  const agora = Date.now();
+  let ordem = [...lista].sort((a, b) => (b.id === iaOk) - (a.id === iaOk));
+  const livres = ordem.filter((c) => (castigo.get(c.id) || 0) < agora);
+  ordem = livres.length ? [...livres, ...ordem.filter((c) => !livres.includes(c))] : ordem; // as de castigo só se nada mais funcionar
   const audio = temAudio(req.contents);
   const erros = [], prazo = Date.now() + 150000; // no máximo 2,5 min tentando
   for (let rodada = 0; rodada < 2; rodada++) {
@@ -995,6 +1001,8 @@ async function ia(req) {
         return j;
       } catch (e) {
         if (e?.name === "AbortError") throw e;
+        if (e.code === "bloqueio" || e.status === 504 || [401, 402, 403].includes(e.status)) castigo.set(cfg.id, Date.now() + 10 * 60e3);
+        else if (e.status === 429 || e.status >= 500) castigo.set(cfg.id, Date.now() + 60e3);
         console.warn("IA", cfg.tipo, e.status, e.message);
         e.quem = e.quem || nomeIA(cfg); erros.push(e);
         if (iaOk === cfg.id) iaOk = "";
@@ -1382,7 +1390,7 @@ async function iniciar() {
     iniciado = true;
     await lerCompartilhado();
     window.addEventListener("hashchange", () => $("#main") && route());
-    aoVivo();
+    aoVivo(); setTimeout(aquecerIAs, 500);
   }
   shell();
   route();

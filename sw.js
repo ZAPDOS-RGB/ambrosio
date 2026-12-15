@@ -1,5 +1,5 @@
 // Ambrosio: funciona offline e recebe arquivos do "Compartilhar" do celular.
-const SHELL = "ambrosio-v8";
+const SHELL = "ambrosio-v9";
 const FILES = ["./", "./index.html", "./app.js", "./config.js", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
