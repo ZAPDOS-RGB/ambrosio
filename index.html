@@ -64,6 +64,7 @@ nav.tabs a.on{color:var(--on);font-weight:600}
 nav.tabs .side-only{display:none}
 @media(min-width:900px){
  #app{grid-template-columns:230px minmax(0,1fr)}
+ #app>main:only-child{grid-column:1/-1}
  nav.tabs{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px;border-top:0;border-right:1px solid var(--line);padding:18px 10px}
  nav.tabs a{grid-auto-flow:column;justify-content:start;gap:12px;font-size:15px;padding:10px 14px;border-radius:10px;min-height:44px}
  nav.tabs a.on{background:var(--soft)}
