@@ -3,6 +3,7 @@
 Site/app para síndico e equipe: assistente que recebe texto, áudio, fotos e arquivos e organiza as demandas de cada condomínio, seguindo as regras do "controle-demandas-sindico". Funciona no iPhone e no Android (mesmo link).
 
 - **Custo zero:** site estático + Supabase grátis (dados e arquivos compartilhados pela equipe) + Gemini grátis (IA).
+- **Várias IAs:** em Ajustes dá para adicionar Gemini, Groq, OpenRouter, ChatGPT e Claude. O app usa a primeira da lista e passa para a próxima se ela falhar. IAs que não ouvem áudio recebem a transcrição feita pelo Groq ou pelo ChatGPT.
 - **Equipe:** cada pessoa cria a própria conta no app; o administrador libera em **Ajustes > Equipe**. A primeira conta criada vira administrador.
 
 ## 1. Banco de dados (Supabase, uma vez)
@@ -21,7 +22,7 @@ Suba os arquivos desta pasta (`index.html`, `app.js`, `config.js`, `sw.js`, `man
 ## 3. Primeiro acesso
 
 1. O administrador abre o site, toca em **Criar conta**.
-2. Em **Ajustes**, cola a chave do Gemini (https://aistudio.google.com/apikey, grátis). Vale para toda a equipe.
+2. Em **Ajustes > Adicionar IA**, cola a chave do Gemini (https://aistudio.google.com/apikey, grátis). Vale para toda a equipe. Outras IAs podem entrar como reserva.
 3. Os funcionários criam conta e o administrador libera em **Ajustes > Equipe**.
 
 ## No celular

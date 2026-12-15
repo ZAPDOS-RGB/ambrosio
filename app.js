@@ -57,10 +57,6 @@ const COLS = ["condominios", "contatos", "demandas", "comunicados", "manutencoes
 const S = Object.fromEntries(COLS.map((c) => [c, []]));
 S.chat = []; S.config = {}; S.membros = [];
 const CONFIG_ID = "00000000-0000-0000-0000-000000000001";
-const CFG = {
-  get chave() { return S.config.gemini_chave || ""; },
-  get modelo() { return S.config.gemini_modelo || "gemini-flash-latest"; },
-};
 const urls = new Map(); // id do arquivo -> endereço para abrir
 const limpo = (o) => { const { id, criado, ...rest } = o; return rest; };
 let redraw = 0;
@@ -390,16 +386,16 @@ const VIEWS = {
       $("#c-cond").innerHTML = condOptions(null, "Geral");
       $("#nf").onsubmit = async (e) => {
         e.preventDefault();
-        if (!CFG.chave) { toast("Configure a chave da IA em Ajustes"); location.hash = "#ajustes"; return; }
+        if (!temIA()) { toast("Configure uma IA em Ajustes"); location.hash = "#ajustes"; return; }
         const b = $("#gerar"); b.disabled = true; b.textContent = "Redigindo…";
         try {
           const cond = condNome($("#c-cond").value) || "(geral)";
-          const j = await gemini({
+          const j = await ia({
             system: `Você redige comunicados de condomínio em português do Brasil: cordiais, claros e curtos, prontos para enviar no grupo de WhatsApp. Use *negrito* com um asterisco. Assine "A Administração". Hoje é ${agora()}. Responda só com JSON {"titulo": "...", "texto": "..."}.`,
             contents: [{ role: "user", parts: [{ text: `Condomínio: ${cond}\nAssunto: ${$("#c-assunto").value}` }] }],
             json: true,
           });
-          const r = JSON.parse(textOf(j));
+          const r = lerJSON(textOf(j));
           $("#c-titulo").value = String(r.titulo || ""); $("#c-texto").value = String(r.texto || ""); $("#draft").hidden = false;
         } catch (err) { toast(erroIA(err)); }
         b.disabled = false; b.textContent = "Redigir de novo";
@@ -438,36 +434,27 @@ const VIEWS = {
     shell(main) {
       const adm = !!perfil?.admin;
       main.innerHTML = hero("Ajustes") + `<div class="wrap grid2">
-        <form class="card" id="kf" style="display:grid;gap:12px"><h2>Inteligência artificial</h2>
-          ${adm ? `<p class="muted small" style="margin:0">O assistente usa o Gemini do Google, grátis. A chave vale para toda a equipe. Faça uma vez:</p>
-          <ol class="small" style="margin:0;padding-left:20px;display:grid;gap:4px"><li>Abra <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> e entre com a conta Google.</li><li>Toque em <b>Criar chave de API</b> e copie.</li><li>Cole aqui embaixo e toque em Salvar.</li></ol>
-          <label>Chave da API<input id="k-chave" type="password" autocomplete="off" value="${esc(CFG.chave)}" placeholder="AIza…"></label>
-          <details><summary class="small muted">Avançado</summary><label style="margin-top:8px">Modelo<input id="k-modelo" value="${esc(CFG.modelo)}"></label><p class="small muted" style="margin:6px 0 0">gemini-flash-latest: rápido, limite grátis maior. gemini-pro-latest: analisa documentos com mais profundidade, mas o limite grátis por dia é bem menor.</p></details>
-          <div class="actions"><button class="btn" type="submit">Salvar e testar</button></div>` : `<p class="small" style="margin:0">${CFG.chave ? "Configurada pelo administrador." : "Ainda não configurada. Peça ao administrador."}</p>`}
-          <p class="small muted" style="margin:0" id="k-res"></p></form>
+        <section class="card" style="display:grid;gap:12px"><h2>Inteligências artificiais</h2>
+          <p class="muted small" style="margin:0">${adm ? "Pode colocar várias. O app usa a primeira da lista e, se ela falhar ou estiver sem limite, passa para a próxima. As chaves valem para toda a equipe." : (temIA() ? "Configuradas pelo administrador." : "Nenhuma configurada ainda. Peça ao administrador.")}</p>
+          <div class="list" id="ia-ls"></div>
+          ${adm ? `<button class="btn" type="button" id="ia-add">${icon("plus")}Adicionar IA</button>` : ""}</section>
         <section class="card" style="display:grid;gap:12px"><h2>Equipe</h2>
           <p class="muted small" style="margin:0">${adm ? "Quem cria conta no app aparece aqui. Libere só quem é da equipe." : "Só o administrador libera novas pessoas."}</p>
           <div class="list" id="eq"></div></section>
         <section class="card" style="display:grid;gap:12px"><h2>Sua conta</h2>
           <p class="small" style="margin:0">${esc(perfil?.nome || "")} · ${esc(me?.email || "")}${adm ? " · administrador" : ""}</p>
           <div class="actions"><button class="btn ghost" type="button" id="sair">Sair</button></div></section></div>`;
-      if (adm) $("#kf").onsubmit = async (e) => {
-        e.preventDefault();
-        const r = $("#k-res");
-        try {
-          const data = { ...S.config, gemini_chave: $("#k-chave").value.trim(), gemini_modelo: $("#k-modelo").value.trim() || "gemini-flash-latest" };
-          const { error } = await sb.from("docs").upsert({ id: CONFIG_ID, col: "config", data }); if (error) throw error;
-          S.config = data;
-        } catch { r.textContent = "Não foi possível salvar."; return; }
-        if (!CFG.chave) { r.textContent = "Chave apagada."; return; }
-        r.textContent = "Testando…";
-        try { await gemini({ contents: [{ role: "user", parts: [{ text: "Responda só: ok" }] }] }); r.textContent = "Funcionando. O assistente está pronto para todos."; }
-        catch (err) { r.textContent = erroIA(err); }
-      };
+      if (adm) $("#ia-add").onclick = () => editarIA({});
       $("#sair").onclick = async () => { await sb.auth.signOut(); location.reload(); };
     },
     draw() {
       const adm = !!perfil?.admin;
+      const ias = listaIAs();
+      $("#ia-ls").innerHTML = ias.map((x, i) => `<div class="item" style="cursor:default"><span class="t">${i + 1}. ${esc(PROV[x.tipo]?.nome || x.tipo)}</span>
+        <span class="meta"><span>${esc(x.modelo || PROV[x.tipo]?.modelo || "")}</span><span class="tag ${x.ativo === false ? "andamento" : ""}">${x.ativo === false ? "Desligada" : "Ligada"}</span>${adm ? `<span>chave …${esc(String(x.chave || "").slice(-4))}</span>` : ""}</span>
+        ${adm ? `<span class="actions"><button class="btn ghost" data-ia-ed="${i}">Editar</button>${i ? `<button class="btn ghost" data-ia-up="${i}" aria-label="Subir">↑ Subir</button>` : ""}</span>` : ""}</div>`).join("") || empty("Nenhuma IA ainda.");
+      $$("[data-ia-ed]").forEach((b) => (b.onclick = () => editarIA(ias[Number(b.dataset.iaEd)])));
+      $$("[data-ia-up]").forEach((b) => (b.onclick = guard(async () => { const i = Number(b.dataset.iaUp), l = [...ias]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; await salvarIAs(l); })));
       $("#eq").innerHTML = S.membros.map((m) => `<div class="item" style="cursor:default"><span class="t">${esc(m.nome || m.email)}</span>
         <span class="meta"><span>${esc(m.email)}</span><span class="tag ${m.aprovado ? "" : "andamento"}">${m.aprovado ? (m.admin ? "Administrador" : "Liberado") : "Aguardando"}</span></span>
         ${adm && m.user_id !== me.id ? `<span class="actions"><button class="btn ${m.aprovado ? "ghost" : ""}" data-lib="${esc(m.user_id)}">${m.aprovado ? "Bloquear" : "Liberar"}</button>${m.aprovado ? `<button class="btn ghost" data-adm="${esc(m.user_id)}">${m.admin ? "Tirar admin" : "Tornar admin"}</button>` : ""}</span>` : ""}</div>`).join("") || empty("Ninguém ainda.");
@@ -548,6 +535,44 @@ function verArquivo(a) {
   });
 }
 
+async function salvarIAs(lista) {
+  const data = { ...S.config, ias: lista };
+  delete data.gemini_chave; delete data.gemini_modelo;
+  const { error } = await sb.from("docs").upsert({ id: CONFIG_ID, col: "config", data }); if (error) throw error;
+  S.config = data; iaOk = ""; refresh();
+}
+function editarIA(x) {
+  const novo = !x.id;
+  const op = (t) => `<option value="${t}" ${t === (x.tipo || "gemini") ? "selected" : ""}>${esc(PROV[t].nome)} · ${esc(PROV[t].nota)}</option>`;
+  sheet(novo ? "Adicionar IA" : "Editar IA", `<form id="f">
+    <label>Qual IA<select name="tipo" id="ia-tipo" ${novo ? "" : "disabled"}>${Object.keys(PROV).map(op).join("")}</select></label>
+    <p class="small" style="margin:0" id="ia-link"></p>
+    <label>Chave da API<input name="chave" id="ia-chave" type="password" autocomplete="off" required value="${esc(x.chave || "")}"></label>
+    <label>Modelo<input name="modelo" id="ia-modelo" value="${esc(x.modelo || "")}"></label>
+    <label style="display:flex;align-items:center;gap:10px;color:var(--ink)"><input type="checkbox" name="ativo" id="ia-ativo" style="width:22px;min-height:22px" ${x.ativo === false ? "" : "checked"}> Ligada</label>
+    <div class="actions"><button class="btn" type="submit">Salvar e testar</button>${novo ? "" : '<button class="btn danger" type="button" id="del">Remover</button>'}</div>
+    <p class="small muted" style="margin:0" id="ia-res" role="status"></p></form>`, (el, close) => {
+    const sync = () => { const t = $("#ia-tipo", el).value, P = PROV[t]; $("#ia-link", el).innerHTML = `Pegue a chave em <a href="${P.link}" target="_blank" rel="noopener">${esc(P.link.replace("https://", ""))}</a>`; $("#ia-chave", el).placeholder = P.dica; $("#ia-modelo", el).placeholder = P.modelo; if (novo) $("#ia-modelo", el).value = P.modelo; };
+    $("#ia-tipo", el).onchange = sync; sync(); if (!novo) $("#ia-modelo", el).value = x.modelo || PROV[x.tipo].modelo;
+    $("#f", el).onsubmit = async (e) => {
+      e.preventDefault();
+      const out = $("#ia-res", el), b = $("button[type=submit]", el);
+      const cfg = { id: x.id || uid(), tipo: x.tipo || $("#ia-tipo", el).value, chave: $("#ia-chave", el).value.trim(), modelo: $("#ia-modelo", el).value.trim(), ativo: $("#ia-ativo", el).checked };
+      b.disabled = true; out.textContent = "Testando…";
+      let ok = true;
+      try { await testarIA(cfg); } catch (err) { ok = false; out.textContent = `Não respondeu: ${explica(err)}. ${err.message && explica(err) !== err.message ? `(${err.message})` : ""}`; }
+      try {
+        const l = [...listaIAs()]; const i = l.findIndex((y) => y.id === cfg.id);
+        if (i < 0) l.push(cfg); else l[i] = cfg;
+        await salvarIAs(l);
+      } catch { out.textContent = "Não foi possível salvar."; b.disabled = false; return; }
+      b.disabled = false;
+      if (ok) { close(); toast("IA salva e funcionando"); } else out.textContent += " Foi salva assim mesmo; confira a chave e o modelo.";
+    };
+    $("#del", el) && confirmBtn($("#del", el), "Toque de novo para remover", guard(async () => { await salvarIAs(listaIAs().filter((y) => y.id !== x.id)); close(); }));
+  });
+}
+
 function editarContato(c) {
   sheet(c.id ? "Contato" : "Novo contato", `<form id="f">
     <label>Nome<input name="nome" required value="${esc(c.nome)}"></label>
@@ -592,49 +617,239 @@ function novaManut() {
   });
 }
 
-// ================= IA (Gemini) =================
-// Modelos de reserva: se o escolhido estiver sobrecarregado ou não existir, tenta o próximo.
+// ================= IAs (várias, uma de reserva da outra) =================
+const PROV = {
+  gemini: { nome: "Gemini (Google)", nota: "grátis", modelo: "gemini-flash-latest", link: "https://aistudio.google.com/apikey", dica: "AIza…", audio: true, pdf: true },
+  groq: { nome: "Groq", nota: "grátis", modelo: "meta-llama/llama-4-scout-17b-16e-instruct", link: "https://console.groq.com/keys", dica: "gsk_…", url: "https://api.groq.com/openai/v1", pdf: false, transcreve: "whisper-large-v3-turbo" },
+  openrouter: { nome: "OpenRouter", nota: "vários modelos; os que terminam em :free são grátis", modelo: "openrouter/auto", link: "https://openrouter.ai/settings/keys", dica: "sk-or-…", url: "https://openrouter.ai/api/v1", pdf: true },
+  openai: { nome: "ChatGPT (OpenAI)", nota: "pago por uso", modelo: "gpt-4.1-mini", link: "https://platform.openai.com/api-keys", dica: "sk-…", url: "https://api.openai.com/v1", pdf: true, transcreve: "whisper-1" },
+  claude: { nome: "Claude (Anthropic)", nota: "pago por uso", modelo: "claude-opus-5-5", link: "https://console.anthropic.com/settings/keys", dica: "sk-ant-…", pdf: true },
+};
+// Gemini: modelos de reserva quando o escolhido está sobrecarregado.
 const RESERVAS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
-let modeloOk = "";
+const listaIAs = () => {
+  if (Array.isArray(S.config.ias)) return S.config.ias;
+  return S.config.gemini_chave ? [{ id: "gemini-1", tipo: "gemini", chave: S.config.gemini_chave, modelo: S.config.gemini_modelo || PROV.gemini.modelo, ativo: true }] : [];
+};
+const iasAtivas = () => listaIAs().filter((x) => x.ativo !== false && x.chave && PROV[x.tipo]);
+const temIA = () => iasAtivas().length > 0;
+let iaOk = "", iaOkAte = 0; // última IA que respondeu: vai na frente por 10 min, depois volta a ordem dos Ajustes
 const espera = (ms, signal) => new Promise((res, rej) => { const t = setTimeout(res, ms); signal?.addEventListener("abort", () => { clearTimeout(t); rej(new DOMException("parado", "AbortError")); }); });
-async function gemini({ system, contents, tools, json, signal }) {
-  const body = { contents, generationConfig: { temperature: 0.3 } };
+const textOf = (j) => (j.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
+const b64ToBlob = (b64, type) => new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type });
+const b64ToText = (b64) => { try { return new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return ""; } };
+const isAudioMime = (m) => /^audio\//.test(m || "");
+function falha(status, msg, extra = {}) { const e = new Error(msg); e.status = status; Object.assign(e, extra); return e; }
+async function http(url, opts, quem) {
+  let r;
+  try { r = await fetch(url, opts); }
+  catch (e) { if (e?.name === "AbortError") throw e; throw falha(0, "sem conexão", { code: "rede", quem }); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw falha(r.status, j.error?.message || j.message || String(r.status), { quem });
+  return j;
+}
+
+// --- Gemini ---
+async function chamarGemini(cfg, { system, contents, tools, json, signal }) {
+  const body = { contents: contents.map((c) => ({ role: c.role, parts: c.parts.map(({ text, thought, thoughtSignature, inlineData, functionCall, functionResponse }) => ({ text, thought, thoughtSignature, inlineData, functionCall, functionResponse })) })), generationConfig: { temperature: 0.3 } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (tools) body.tools = [{ functionDeclarations: tools }];
   if (json) body.generationConfig.responseMimeType = "application/json";
-  const modelos = [...new Set([modeloOk, CFG.modelo, ...RESERVAS].filter(Boolean))];
   let ultimo;
-  for (let rodada = 0; rodada < 2; rodada++) {
-    if (rodada) await espera(2000, signal);
-    for (const modelo of modelos) {
-      let r;
-      try {
-        r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
-          method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": CFG.chave }, body: JSON.stringify(body), signal,
-        });
-      } catch (e) { if (e?.name === "AbortError") throw e; const err = new Error("rede"); err.code = "rede"; throw err; }
-      const j = await r.json().catch(() => ({}));
-      if (r.ok) { modeloOk = modelo; return j; }
-      ultimo = new Error(j.error?.message || String(r.status)); ultimo.status = r.status; ultimo.code = j.error?.status;
-      console.warn("Gemini", modelo, r.status, ultimo.message);
-      if (r.status === 400 || r.status === 401 || r.status === 403) throw ultimo; // chave ou pedido inválido: trocar de modelo não ajuda
-      if (modeloOk === modelo) modeloOk = "";
+  for (const modelo of [...new Set([cfg.modelo || PROV.gemini.modelo, ...RESERVAS])]) {
+    try {
+      return await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.chave }, body: JSON.stringify(body), signal }, "Gemini");
+    } catch (e) {
+      ultimo = e;
+      if (e?.name === "AbortError" || e.code === "rede" || [400, 401, 403].includes(e.status)) throw e;
     }
   }
   throw ultimo;
 }
-const textOf = (j) => (j.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
+
+// --- transcrição de áudio para IAs que não ouvem ---
+const transcricoes = new Map();
+async function transcrever(part, signal) {
+  const chave = part.inlineData.data.length + ":" + part.inlineData.data.slice(0, 80);
+  if (transcricoes.has(chave)) return transcricoes.get(chave);
+  const quem = iasAtivas().find((x) => PROV[x.tipo].transcreve);
+  if (!quem) return null;
+  const fd = new FormData();
+  const ext = part.inlineData.mimeType.includes("wav") ? "wav" : part.inlineData.mimeType.includes("ogg") ? "ogg" : "mp3";
+  fd.append("file", b64ToBlob(part.inlineData.data, part.inlineData.mimeType), "audio." + ext);
+  fd.append("model", quem.modelo_audio || PROV[quem.tipo].transcreve);
+  fd.append("language", "pt");
+  const j = await http(`${PROV[quem.tipo].url}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${quem.chave}` }, body: fd, signal }, PROV[quem.tipo].nome);
+  transcricoes.set(chave, j.text || "");
+  return j.text || "";
+}
+async function semAudio(contents, signal) {
+  const out = [];
+  for (const c of contents) {
+    const parts = [];
+    for (const p of c.parts) {
+      if (p.inlineData && isAudioMime(p.inlineData.mimeType)) {
+        const t = await transcrever(p, signal);
+        if (t === null) throw falha(0, "esta IA não ouve áudio e não há Groq ou ChatGPT para transcrever", { pulaAudio: true });
+        parts.push({ text: `[Transcrição do áudio]: ${t}` });
+      } else parts.push(p);
+    }
+    out.push({ ...c, parts });
+  }
+  return out;
+}
+const temAudio = (contents) => contents.some((c) => c.parts.some((p) => p.inlineData && isAudioMime(p.inlineData.mimeType)));
+
+// Ids das chamadas de ferramenta: completa os que faltam, ligando cada resposta à sua chamada.
+function comIds(contents) {
+  let n = 0; const fila = [];
+  return contents.map((c) => ({ ...c, parts: c.parts.map((p) => {
+    if (p.functionCall) { const id = p.functionCall.id || `call_${++n}`; fila.push({ id, name: p.functionCall.name }); return { ...p, functionCall: { ...p.functionCall, id } }; }
+    if (p.functionResponse) { let id = p.functionResponse.id; if (!id) { const i = fila.findIndex((f) => f.name === p.functionResponse.name); id = i >= 0 ? fila.splice(i, 1)[0].id : `call_${++n}`; } return { ...p, functionResponse: { ...p.functionResponse, id } }; }
+    return p;
+  }) }));
+}
+
+// --- OpenAI, Groq, OpenRouter (mesmo formato) ---
+async function chamarOpenAI(cfg, { system, contents, tools, json, signal }) {
+  const P = PROV[cfg.tipo];
+  const msgs = system ? [{ role: "system", content: system }] : [];
+  for (const c of comIds(contents)) {
+    if (c.role === "model") {
+      const text = c.parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("");
+      const calls = c.parts.filter((p) => p.functionCall).map((p) => ({ id: p.functionCall.id, type: "function", function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args || {}) } }));
+      msgs.push({ role: "assistant", content: text || null, ...(calls.length ? { tool_calls: calls } : {}) });
+      continue;
+    }
+    const conteudo = [];
+    for (const p of c.parts) {
+      if (p.functionResponse) msgs.push({ role: "tool", tool_call_id: p.functionResponse.id, content: JSON.stringify(p.functionResponse.response) });
+      else if (p.text) conteudo.push({ type: "text", text: p.text });
+      else if (p.inlineData) {
+        const { mimeType: m, data } = p.inlineData;
+        if (/^image\//.test(m)) conteudo.push({ type: "image_url", image_url: { url: `data:${m};base64,${data}` } });
+        else if (m === "application/pdf") conteudo.push(P.pdf ? { type: "file", file: { filename: "documento.pdf", file_data: `data:application/pdf;base64,${data}` } } : { type: "text", text: "[Um PDF foi anexado, mas esta IA não lê PDF. Peça para ele mandar foto ou print das páginas.]" });
+        else if (/^text\//.test(m)) conteudo.push({ type: "text", text: "[Conteúdo do arquivo de texto]\n" + b64ToText(data).slice(0, 60000) });
+        else conteudo.push({ type: "text", text: `[Arquivo ${m} anexado, que esta IA não consegue abrir.]` });
+      }
+    }
+    if (conteudo.length) msgs.push({ role: "user", content: conteudo.length === 1 && conteudo[0].type === "text" ? conteudo[0].text : conteudo });
+  }
+  const body = { model: cfg.modelo || P.modelo, messages: msgs };
+  if (tools) body.tools = tools.map((t) => ({ type: "function", function: t }));
+  if (json) body.response_format = { type: "json_object" };
+  const headers = { "content-type": "application/json", authorization: `Bearer ${cfg.chave}` };
+  if (cfg.tipo === "openrouter") { headers["X-Title"] = "Ambrosio Central de Negocios"; }
+  const j = await http(`${P.url}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal }, P.nome);
+  const msg = j.choices?.[0]?.message || {};
+  const parts = [];
+  if (msg.content) parts.push({ text: String(msg.content) });
+  for (const tc of msg.tool_calls || []) { let args = {}; try { args = JSON.parse(tc.function?.arguments || "{}"); } catch {} parts.push({ functionCall: { id: tc.id, name: tc.function?.name, args } }); }
+  return { candidates: [{ content: { role: "model", parts } }] };
+}
+
+// --- Claude (Anthropic) ---
+async function chamarClaude(cfg, { system, contents, tools, signal }) {
+  const modelo = cfg.modelo || PROV.claude.modelo;
+  const msgs = [];
+  const push = (role, blocos) => { const u = msgs[msgs.length - 1]; if (u && u.role === role) u.content.push(...blocos); else msgs.push({ role, content: [...blocos] }); };
+  for (const c of comIds(contents)) {
+    if (c.role === "model") {
+      if (c._claude) { push("assistant", c._claude); continue; } // devolve igual, com o raciocínio
+      const bl = [];
+      for (const p of c.parts) {
+        if (p.text && !p.thought) bl.push({ type: "text", text: p.text });
+        if (p.functionCall) bl.push({ type: "tool_use", id: p.functionCall.id, name: p.functionCall.name, input: p.functionCall.args || {} });
+      }
+      if (bl.length) push("assistant", bl);
+      continue;
+    }
+    const res = [], resto = [];
+    for (const p of c.parts) {
+      if (p.functionResponse) res.push({ type: "tool_result", tool_use_id: p.functionResponse.id, content: JSON.stringify(p.functionResponse.response) });
+      else if (p.text) resto.push({ type: "text", text: p.text });
+      else if (p.inlineData) {
+        const { mimeType: m, data } = p.inlineData;
+        if (/^image\/(jpeg|png|gif|webp)$/.test(m)) resto.push({ type: "image", source: { type: "base64", media_type: m, data } });
+        else if (m === "application/pdf") resto.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data } });
+        else if (/^text\//.test(m)) resto.push({ type: "text", text: "[Conteúdo do arquivo de texto]\n" + b64ToText(data).slice(0, 60000) });
+        else resto.push({ type: "text", text: `[Arquivo ${m} anexado, que esta IA não consegue abrir.]` });
+      }
+    }
+    if (res.length || resto.length) push("user", [...res, ...resto]);
+  }
+  const body = { model: modelo, max_tokens: 16000, messages: msgs };
+  if (system) body.system = system;
+  if (tools) body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
+  const headers = { "content-type": "application/json", "x-api-key": cfg.chave, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" };
+  if (/^claude-(opus|sonnet|fable|haiku)-5/.test(modelo)) body.output_config = { effort: "high" };
+  if (/^claude-(opus-5|opus-5-5|sonnet-5-5|fable-5)/.test(modelo)) { headers["anthropic-beta"] = "server-side-fallback-2026-07-01"; body.fallbacks = "default"; }
+  const j = await http("https://api.anthropic.com/v1/messages", { method: "POST", headers, body: JSON.stringify(body), signal }, PROV.claude.nome);
+  if (j.stop_reason === "refusal") throw falha(0, "o Claude recusou esta mensagem", { quem: PROV.claude.nome });
+  const parts = [];
+  for (const b of j.content || []) {
+    if (b.type === "text" && b.text) parts.push({ text: b.text });
+    if (b.type === "tool_use") parts.push({ functionCall: { id: b.id, name: b.name, args: b.input || {} } });
+  }
+  return { candidates: [{ content: { role: "model", parts, _claude: j.content } }] };
+}
+
+// Tenta as IAs na ordem dos Ajustes (começando pela última que funcionou) até uma responder.
+async function ia(req) {
+  const lista = iasAtivas();
+  if (!lista.length) throw falha(0, "nenhuma IA configurada", { code: "sem-ia" });
+  if (Date.now() > iaOkAte) iaOk = "";
+  const ordem = [...lista].sort((a, b) => (b.id === iaOk) - (a.id === iaOk));
+  const audio = temAudio(req.contents);
+  const erros = [];
+  for (let rodada = 0; rodada < 2; rodada++) {
+    if (rodada) await espera(2000, req.signal);
+    for (const cfg of ordem) {
+      try {
+        let r = req;
+        if (cfg.tipo !== "gemini" && audio) r = { ...req, contents: await semAudio(req.contents, req.signal) };
+        const j = cfg.tipo === "gemini" ? await chamarGemini(cfg, r) : cfg.tipo === "claude" ? await chamarClaude(cfg, r) : await chamarOpenAI(cfg, r);
+        if (cfg.id !== ordem[0].id || iaOk) { iaOk = cfg.id; iaOkAte = Date.now() + 10 * 60000; }
+        return j;
+      } catch (e) {
+        if (e?.name === "AbortError") throw e;
+        console.warn("IA", cfg.tipo, e.status, e.message);
+        erros.push(e); e.quem = e.quem || PROV[cfg.tipo].nome;
+        if (iaOk === cfg.id) iaOk = "";
+      }
+    }
+    if (erros.every((e) => [400, 401, 403, 404].includes(e.status) || e.pulaAudio)) break; // não adianta repetir
+  }
+  const e = erros[erros.length - 1];
+  e.todos = erros;
+  throw e;
+}
+async function testarIA(cfg) {
+  const r = { contents: [{ role: "user", parts: [{ text: "Responda só: ok" }] }] };
+  return cfg.tipo === "gemini" ? chamarGemini(cfg, r) : cfg.tipo === "claude" ? chamarClaude(cfg, r) : chamarOpenAI(cfg, r);
+}
+function explica(e) {
+  const s = e?.status, m = String(e?.message || "");
+  if (e?.code === "rede") return "sem internet";
+  if (s === 401 || (s === 400 && /api.?key|invalid.*key|authentication/i.test(m))) return "chave inválida";
+  if (s === 403) return "chave sem permissão";
+  if (s === 402 || /credit|balance|billing|insufficient/i.test(m)) return "sem crédito na conta";
+  if (s === 404) return "modelo não encontrado";
+  if (s === 429) return "limite de uso atingido por agora";
+  if (s === 413) return "arquivos grandes demais";
+  if (s >= 500 || s === 529) return "sobrecarregada";
+  return m || "erro";
+}
 function erroIA(e) {
   if (e?.name === "AbortError") return "(Parado.)";
+  if (e?.code === "sem-ia") return "Nenhuma IA configurada. O administrador adiciona em Ajustes.";
   if (e?.code === "rede") return "Sem internet agora. Tente de novo.";
-  if (e?.status === 429) return "Limite grátis do Gemini atingido por agora. Espere um minuto (ou até amanhã) e tente de novo.";
-  if (e?.status === 400 && /api key/i.test(e.message)) return "Chave da IA inválida. Confira em Ajustes.";
-  if (e?.status === 403) return "A chave da IA não tem permissão. Crie outra em Ajustes.";
-  if (e?.status === 404) return "Modelo não encontrado. Em Ajustes > Avançado, use gemini-flash-latest.";
-  if (e?.status === 413) return "Arquivos grandes demais para a IA. Mande menos de uma vez.";
-  if (e?.status >= 500) return `O Gemini está sobrecarregado agora (tentei ${RESERVAS.length} modelos). Tente de novo em 1 minuto. Detalhe: ${e.message}`;
-  return `Não consegui falar com a IA (${e?.status || ""}): ` + (e?.message || "erro");
+  const todos = e?.todos || [e];
+  const vistos = new Map(); for (const x of todos) vistos.set(x.quem || "IA", explica(x));
+  const lista = [...vistos].map(([q, m]) => `${q}: ${m}`).join("; ");
+  return `Nenhuma IA conseguiu responder agora (${lista}). ${todos.some((x) => x.status === 429 || x.status >= 500) ? "Espere 1 minuto e tente de novo, ou adicione outra IA em Ajustes." : "Confira as chaves em Ajustes."}`;
 }
+const lerJSON = (t) => { try { return JSON.parse(t); } catch { const m = String(t).match(/\{[\s\S]*\}/); return m ? JSON.parse(m[0]) : {}; } };
 
 const REGRAS = `Você é o assistente pessoal de um síndico profissional, dentro do app "Ambrosio Central de Negócios". Ele te manda textos, áudios, fotos, prints de conversas de WhatsApp (grupos, moradores, conselheiros, zeladores, prestadores), PDFs e documentos. Seu trabalho principal é transformar cada nova demanda de condomínio em UMA demanda registrada no app, sem pedir confirmação e sem duplicar.
 
@@ -805,9 +1020,9 @@ function drawPend() {
 }
 function drawChat() {
   const box = $("#msgs"); if (!box) return;
-  if (!CFG.chave) {
-    box.innerHTML = `<div class="setup"><h2>Falta só ligar a IA</h2><p style="margin:0">O assistente usa o Gemini do Google, de graça. Leva 1 minuto:</p><ol><li>Abra <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> com a sua conta Google.</li><li>Toque em <b>Criar chave de API</b> e copie.</li><li>Cole em <a href="#ajustes">Ajustes</a>.</li></ol></div>`;
-    if (!perfil?.admin) box.innerHTML = `<div class="setup"><h2>Falta ligar a IA</h2><p style="margin:0">O administrador precisa colar a chave do Gemini em Ajustes. Depois disso o assistente funciona para todos.</p></div>`;
+  if (!temIA()) {
+    box.innerHTML = `<div class="setup"><h2>Falta só ligar a IA</h2><p style="margin:0">Leva 1 minuto. A mais fácil é o Gemini do Google, de graça:</p><ol><li>Abra <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> com a sua conta Google.</li><li>Toque em <b>Criar chave de API</b> e copie.</li><li>Em <a href="#ajustes">Ajustes</a>, toque em <b>Adicionar IA</b> e cole.</li></ol><p class="small muted" style="margin:0">Pode adicionar outras (Groq, ChatGPT, Claude…) como reserva.</p></div>`;
+    if (!perfil?.admin) box.innerHTML = `<div class="setup"><h2>Falta ligar a IA</h2><p style="margin:0">O administrador precisa adicionar uma IA em Ajustes. Depois disso o assistente funciona para todos.</p></div>`;
     return;
   }
   if (!S.chat.length) {
@@ -855,7 +1070,7 @@ async function enviar() {
   const txtEl = $("#c-txt");
   const text = txtEl.value.trim();
   if (!text && !pendFiles.length) return;
-  if (!CFG.chave) { toast("Configure a chave da IA em Ajustes"); location.hash = "#ajustes"; return; }
+  if (!temIA()) { toast("Configure uma IA em Ajustes"); location.hash = "#ajustes"; return; }
   const files = pendFiles.splice(0); drawPend();
   txtEl.value = ""; txtEl.style.height = "";
   const nomes = files.map((f) => f.name).join(", ");
@@ -886,7 +1101,7 @@ async function enviar() {
 
     let resposta = "";
     for (let volta = 0; volta < 8; volta++) {
-      const j = await gemini({ system, contents, tools: TOOL_DECL, signal: ctl.signal });
+      const j = await ia({ system, contents, tools: TOOL_DECL, signal: ctl.signal });
       const cand = j.candidates?.[0];
       if (!cand?.content?.parts?.length) { resposta = cand?.finishReason === "SAFETY" || j.promptFeedback?.blockReason ? "Não consigo ajudar com essa mensagem. Tente reformular." : "Não recebi resposta. Tente de novo."; break; }
       contents.push(cand.content);
