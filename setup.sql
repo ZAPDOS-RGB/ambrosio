@@ -42,6 +42,11 @@ drop trigger if exists ao_criar_usuario on auth.users;
 create trigger ao_criar_usuario after insert on auth.users
   for each row execute function public.novo_membro();
 
+-- Permissões de acesso pela API (projetos novos do Supabase não liberam sozinhos)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.docs, public.membros to authenticated;
+grant execute on function public.e_membro(), public.e_admin() to authenticated;
+
 alter table public.membros enable row level security;
 alter table public.docs enable row level security;
 

@@ -943,9 +943,9 @@ function telaLogin(msg = "") {
     iniciar();
   };
 }
-function telaAguardando() {
-  $("#app").innerHTML = `<main>${hero("Quase lá", "Sua conta foi criada. Agora o administrador precisa liberar o seu acesso em Ajustes > Equipe.")}<div class="wrap"><div class="actions"><button class="btn" id="w-ok">Já liberou? Entrar</button><button class="btn ghost" id="w-sair">Sair</button></div></div></main>`;
-  $("#w-ok").onclick = () => iniciar();
+function telaAguardando(aviso = "") {
+  $("#app").innerHTML = `<main>${hero("Quase lá", "Sua conta foi criada. Agora o administrador precisa liberar o seu acesso em Ajustes > Equipe.")}<div class="wrap">${aviso ? `<p class="small" style="margin:0 0 12px;color:var(--coral-ink)">${esc(aviso)}</p>` : ""}<p class="small muted" style="margin:0 0 12px">${esc(me?.email || "")}</p><div class="actions"><button class="btn" id="w-ok">Já liberou? Entrar</button><button class="btn ghost" id="w-sair">Sair</button></div></div></main>`;
+  $("#w-ok").onclick = async () => { $("#w-ok").disabled = true; $("#w-ok").textContent = "Verificando…"; await iniciar(); };
   $("#w-sair").onclick = async () => { await sb.auth.signOut(); location.reload(); };
 }
 
@@ -954,9 +954,10 @@ async function iniciar() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return telaLogin();
   me = session.user;
-  const { data: p } = await sb.from("membros").select("*").eq("user_id", me.id).maybeSingle();
+  const { data: p, error } = await sb.from("membros").select("*").eq("user_id", me.id).maybeSingle();
   perfil = p;
-  if (!perfil?.aprovado) return telaAguardando();
+  if (error) { telaAguardando(`O banco recusou a leitura (${error.code || ""} ${error.message || ""}). Rode de novo o setup.sql no Supabase.`); return; }
+  if (!perfil?.aprovado) return telaAguardando(perfil ? "" : "Sua conta não está cadastrada na equipe. Peça ao administrador para rodar o setup.sql de novo.");
   try { await carregar(); }
   catch { $("#app").innerHTML = `<main>${hero("Ambrosio", "Sem conexão com os dados. Confira a internet e abra de novo.")}</main>`; return; }
   if (!iniciado) {
