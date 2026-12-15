@@ -197,7 +197,7 @@ async function apagarArquivo(a) {
 const ext = (a) => esc((a.nome.split(".").pop() || "arq").slice(0, 4).toUpperCase());
 function thumb(a, data = "") {
   const u = urls.get(a.id) || "";
-  return `<a href="${esc(u)}" ${data ? `data-id="${esc(a.id)}"` : `target="_blank" rel="noopener" download="${esc(a.nome)}"`}>${isImg(a.tipo) && u ? `<img src="${esc(u)}" alt="${esc(a.nome)}" loading="lazy">` : `<span class="doc">${isAudio(a.tipo, a.nome) ? "ÁUDIO" : ext(a)}</span>`}<span>${esc(a.nome)}</span></a>`;
+  return `<a href="${esc(u)}" ${data ? `data-id="${esc(a.id)}"` : `target="_blank" rel="noopener" download="${esc(a.nome)}"`}>${isImg(a.tipo) && u ? `<img src="${esc(u)}" alt="${esc(a.nome)}" loading="lazy">` : `<span class="doc">${isAudio(a.tipo, a.nome) ? "ÁUDIO" : ext(a)}</span>`}<span>${esc(a.titulo || a.nome)}${a.unidade_local || a.condominio_id ? `<br><small>${esc([condNome(a.condominio_id), a.unidade_local].filter(Boolean).join(" · "))}</small>` : ""}</span></a>`;
 }
 
 // ================= estrutura =================
@@ -315,7 +315,7 @@ const VIEWS = {
       $("#c-form").onsubmit = (e) => { e.preventDefault(); if (sending) ctl?.abort(); else enviar(); };
       $("#c-txt").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(min-width:900px)").matches) { e.preventDefault(); $("#c-form").requestSubmit(); } };
       $("#c-txt").oninput = (e) => { e.target.style.height = "auto"; e.target.style.height = Math.min(160, e.target.scrollHeight) + "px"; };
-      $("#c-new").onclick = guard(async () => { S.chat = []; pendArq = []; drawChat(); await save("chat"); });
+      $("#c-new").onclick = guard(async () => { S.chat = []; pendArq = []; pendMedia = []; drawChat(); await save("chat"); });
       $("#c-mic").onclick = gravar;
       if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) $("#c-mic").hidden = true;
       if (shared) { $("#c-txt").value = shared.text; pendFiles.push(...shared.files); shared = null; }
@@ -348,15 +348,17 @@ const VIEWS = {
   arquivos: {
     shell(main) {
       main.innerHTML = hero("Arquivos", "Fotos, áudios, PDFs, orçamentos e documentos de cada condomínio.") + `<div class="wrap">
-        <div class="bar"><select id="af" aria-label="Condomínio" class="grow"></select><input type="file" id="a-file" multiple hidden><button class="btn" id="a-up">${icon("plus")}Enviar arquivos</button></div>
+        <div class="bar"><input class="grow" id="aq" type="search" placeholder="Buscar: apto, empresa, assunto…" aria-label="Buscar arquivos"><select id="af" aria-label="Condomínio" style="flex:1 1 180px"></select><input type="file" id="a-file" multiple hidden><button class="btn" id="a-up">${icon("plus")}Enviar arquivos</button></div>
         <div class="thumbs" id="ls"></div></div>`;
       $("#af").onchange = (e) => { filtro.arqCond = e.target.value; refresh(); };
+      $("#aq").oninput = refresh;
       $("#a-up").onclick = () => $("#a-file").click();
       $("#a-file").onchange = guard(async (e) => { const fs = [...e.target.files]; e.target.value = ""; const ids = await salvarArquivos(fs, { condominio_id: filtro.arqCond || null }); toast(`${ids.length} arquivo(s) salvo(s)`); });
     },
     draw() {
       const af = $("#af"); if (document.activeElement !== af) { af.innerHTML = condOptions(filtro.arqCond, "Todos os condomínios"); af.value = filtro.arqCond; }
-      const list = S.arquivos.filter((a) => !filtro.arqCond || a.condominio_id === filtro.arqCond).sort(byNew);
+      const q = norm($("#aq").value);
+      const list = S.arquivos.filter((a) => (!filtro.arqCond || a.condominio_id === filtro.arqCond) && (!q || norm(`${a.nome} ${a.titulo} ${a.tipo_doc} ${a.unidade_local} ${a.partes} ${a.resumo} ${condNome(a.condominio_id)}`).includes(q))).sort(byNew);
       $("#ls").innerHTML = list.map((a) => thumb(a, true)).join("") || '<p class="empty" style="grid-column:1/-1">Nenhum arquivo ainda.</p>';
       $$("[data-id]", $("#ls")).forEach((el) => (el.onclick = (e) => { e.preventDefault(); verArquivo(S.arquivos.find((a) => a.id === el.dataset.id)); }));
     },
@@ -440,7 +442,7 @@ const VIEWS = {
           ${adm ? `<p class="muted small" style="margin:0">O assistente usa o Gemini do Google, grátis. A chave vale para toda a equipe. Faça uma vez:</p>
           <ol class="small" style="margin:0;padding-left:20px;display:grid;gap:4px"><li>Abra <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> e entre com a conta Google.</li><li>Toque em <b>Criar chave de API</b> e copie.</li><li>Cole aqui embaixo e toque em Salvar.</li></ol>
           <label>Chave da API<input id="k-chave" type="password" autocomplete="off" value="${esc(CFG.chave)}" placeholder="AIza…"></label>
-          <details><summary class="small muted">Avançado</summary><label style="margin-top:8px">Modelo<input id="k-modelo" value="${esc(CFG.modelo)}"></label></details>
+          <details><summary class="small muted">Avançado</summary><label style="margin-top:8px">Modelo<input id="k-modelo" value="${esc(CFG.modelo)}"></label><p class="small muted" style="margin:6px 0 0">gemini-flash-latest: rápido, limite grátis maior. gemini-pro-latest: analisa documentos com mais profundidade, mas o limite grátis por dia é bem menor.</p></details>
           <div class="actions"><button class="btn" type="submit">Salvar e testar</button></div>` : `<p class="small" style="margin:0">${CFG.chave ? "Configurada pelo administrador." : "Ainda não configurada. Peça ao administrador."}</p>`}
           <p class="small muted" style="margin:0" id="k-res"></p></form>
         <section class="card" style="display:grid;gap:12px"><h2>Equipe</h2>
@@ -534,11 +536,14 @@ function verArquivo(a) {
   const dem = S.demandas.find((d) => d.id === a.demanda_id);
   const u = urls.get(a.id) || "";
   const prev = isImg(a.tipo) ? `<img src="${esc(u)}" alt="${esc(a.nome)}" style="width:100%;border-radius:12px;margin-bottom:12px">` : isAudio(a.tipo, a.nome) ? `<audio controls src="${esc(u)}"></audio>` : "";
-  sheet(a.nome, `${prev}
-    <dl class="kv"><dt>Tamanho</dt><dd>${kb(a.tamanho || 0)}</dd><dt>Guardado</dt><dd>${brTs(a.criado)}</dd><dt>Demanda</dt><dd>${dem ? esc(titulo(dem)) : "Nenhuma"}</dd></dl>
+  sheet(a.titulo || a.nome, `${prev}
+    <dl class="kv">${a.tipo_doc ? `<dt>Tipo</dt><dd>${esc(a.tipo_doc)}</dd>` : ""}${a.valor ? `<dt>Valor</dt><dd><b>${esc(a.valor)}</b></dd>` : ""}${a.prazo ? `<dt>Prazo</dt><dd><b>${br(a.prazo)}</b></dd>` : ""}${a.partes ? `<dt>Envolvidos</dt><dd>${esc(a.partes)}</dd>` : ""}
+    <dt>Arquivo</dt><dd>${esc(a.nome)} · ${kb(a.tamanho || 0)}</dd><dt>Guardado</dt><dd>${brTs(a.criado)}</dd><dt>Demanda</dt><dd>${dem ? esc(titulo(dem)) : "Nenhuma"}</dd></dl>
+    ${a.resumo ? `<h3 style="margin-bottom:8px">Análise da IA</h3><pre class="msg" style="margin-bottom:14px">${esc(a.resumo)}</pre>` : ""}
     <form id="f"><label>Condomínio<select name="condominio_id" id="ar-cond">${condOptions(a.condominio_id || null, "Nenhum")}</select></label>
+    <label>Unidade ou local<input name="unidade_local" id="ar-uni" value="${esc(a.unidade_local)}" placeholder="Ex.: Apto 302 ou Área Comum"></label>
     <div class="actions"><a class="btn ghost" href="${esc(u)}" target="_blank" rel="noopener" download="${esc(a.nome)}">Abrir / baixar</a><button class="btn" type="submit">Salvar</button><button class="btn danger" type="button" id="del">Apagar</button></div></form>`, (el, close) => {
-    $("#f", el).onsubmit = guard(async (e) => { e.preventDefault(); await upd("arquivos", a.id, { condominio_id: $("#ar-cond", el).value || null }); close(); toast("Salvo"); });
+    $("#f", el).onsubmit = guard(async (e) => { e.preventDefault(); await upd("arquivos", a.id, { condominio_id: $("#ar-cond", el).value || null, unidade_local: $("#ar-uni", el).value.trim() }); close(); toast("Salvo"); });
     confirmBtn($("#del", el), "Toque de novo para apagar", guard(async () => { await apagarArquivo(a); close(); toast("Arquivo apagado"); }));
   });
 }
@@ -632,6 +637,18 @@ PASSO A PASSO PARA CADA DEMANDA
 👤 *Contato salvo/reconhecido:* Nome/Tel -> Condomínio (Unidade/Local)
 (omita a linha do contato se não houver contato)
 
+ARQUIVOS (PDF, foto de documento, print, boleto, nota, orçamento, contrato, ata, laudo, planilha)
+1. Analise EM DETALHE antes de tudo: leia o conteúdo inteiro, inclusive letras pequenas, tabelas, carimbos, assinaturas e páginas finais. Identifique: tipo do documento; quem emitiu e para quem (empresa, CNPJ, morador); condomínio e unidade se aparecerem; número do documento/boleto/nota; valor total e itens principais; datas (emissão, vencimento, prazo, validade); o que ele pede ou informa; pontos de atenção (cobrança fora do normal, prazo curto, multa, erro, cláusula importante, item faltando).
+2. Decida: se o arquivo mostra um problema ou pedido (foto de vazamento, print de reclamação) siga o fluxo de demanda. Se é um documento para guardar, use arquivar_arquivos com a análise completa no campo resumo (detalhada, com todos os números e datas que importam).
+3. Condomínio e unidade: procure no próprio arquivo, na mensagem, nos contatos e na conversa. Se faltar, NÃO peça mais nada: mostre a análise em 3 a 6 linhas e termine com UMA pergunta: "Qual o apartamento e o condomínio/residencial deste arquivo?". Documento do prédio todo (ata, conta da área comum, orçamento de obra, contrato de prestador): use "Área Comum" e pergunte só o condomínio, se faltar. Quando ele responder, arquive na hora, sem pedir confirmação, e salve contatos que aparecerem.
+4. Se o documento exigir uma ação com prazo (boleto a pagar, notificação, vistoria, orçamento para aprovar), arquive e TAMBÉM crie uma demanda curta com o prazo no texto (ex.: "Pagar boleto da Celesc até 20/12").
+5. Resposta depois de arquivar:
+📁 *Arquivado:* <título> — <Condomínio> (<Unidade/Local>)
+📝 *Resumo:* 2 a 5 linhas com o essencial (valores, datas, o que fazer)
+⚠️ *Atenção:* só se houver algo importante
+6. Perguntas sobre documentos guardados ("quanto deu o orçamento da pintura?", "tem a ata de novembro?"): use buscar_arquivos e responda com os dados.
+Arquivos desta conversa que ainda não foram arquivados nem anexados a uma demanda continuam sendo enviados para você a cada mensagem, até você resolver.
+
 ÁUDIOS: entenda o que foi falado e trate como se fosse texto. Se for um áudio encaminhado de morador ou zelador, extraia a demanda dele.
 
 OUTROS PEDIDOS
@@ -659,7 +676,7 @@ const TOOLS = {
   criar_demanda: {
     description: "Cria UMA demanda (cobrada em dias úteis até concluir) e anexa as fotos, áudios e arquivos recebidos na conversa. Devolve id e título.",
     parameters: obj({ condominio: str(), demanda: str("Resumo curto da ação"), unidade_local: str("Apto 302, Bloco B 104, Área Comum, Zeladoria"), contato_nome: str(), contato_telefone: str(), prioridade: { type: "string", enum: ["baixa", "normal", "alta"] } }, ["condominio", "demanda", "unidade_local", "prioridade"]),
-    run: async (x) => { if (!String(x.condominio || "").trim() || !String(x.demanda || "").trim()) throw new Error("condomínio e demanda são obrigatórios"); const anexos = pendArq.splice(0); const d = await criarDemanda({ ...x, anexos, origem: "assistente" }); return { id: d.id, titulo: titulo(d), anexos: anexos.length }; },
+    run: async (x) => { if (!String(x.condominio || "").trim() || !String(x.demanda || "").trim()) throw new Error("condomínio e demanda são obrigatórios"); const anexos = pendArq.splice(0); pendMedia = []; const d = await criarDemanda({ ...x, anexos, origem: "assistente" }); return { id: d.id, titulo: titulo(d), anexos: anexos.length }; },
   },
   salvar_contato: {
     description: "Cria ou atualiza um contato (nome/telefone + condomínio + unidade ou papel).",
@@ -675,6 +692,38 @@ const TOOLS = {
     description: "Guarda um comunicado redigido para aparecer no app.",
     parameters: obj({ condominio: str(), titulo: str(), texto: str() }, ["titulo", "texto"]),
     run: async (x) => { const cid = String(x.condominio || "").trim() ? await findOrCreateCond(x.condominio) : null; await add("comunicados", { condominio_id: cid, titulo: String(x.titulo), texto: String(x.texto) }); return "Comunicado salvo."; },
+  },
+  arquivar_arquivos: {
+    description: "Guarda os arquivos recebidos nesta conversa (ainda não arquivados) no condomínio e unidade certos, com a análise detalhada. Use depois de saber o condomínio e a unidade/local.",
+    parameters: obj({
+      condominio: str(), unidade_local: str("Apto 302, Bloco B 104, Área Comum, Zeladoria"),
+      tipo_documento: { type: "string", enum: ["boleto", "nota fiscal", "orçamento", "contrato", "ata", "laudo", "notificação", "comprovante", "foto", "planilha", "outro"] },
+      titulo: str("Título curto e claro, ex.: Orçamento pintura fachada - Pinta Bem"),
+      resumo: str("Análise detalhada: quem emitiu, para quem, números, valores, itens, datas, o que pede e pontos de atenção"),
+      valor: str("Valor total com R$, ou vazio"), prazo: str("Vencimento ou prazo no formato AAAA-MM-DD, ou vazio"),
+      pessoas_empresas: str("Nomes, empresas e documentos (CPF/CNPJ) citados, ou vazio"),
+    }, ["condominio", "unidade_local", "tipo_documento", "titulo", "resumo", "valor", "prazo", "pessoas_empresas"]),
+    run: async (x) => {
+      if (!pendArq.length) return "Não há arquivos novos esperando para arquivar.";
+      const cid = await findOrCreateCond(x.condominio);
+      const prazo = /^\d{4}-\d{2}-\d{2}$/.test(String(x.prazo)) ? String(x.prazo) : "";
+      const ids = pendArq.splice(0); pendMedia = [];
+      for (const id of ids) await upd("arquivos", id, { condominio_id: cid, unidade_local: String(x.unidade_local || ""), tipo_doc: String(x.tipo_documento || "outro"), titulo: String(x.titulo || ""), resumo: String(x.resumo || ""), valor: String(x.valor || ""), prazo, partes: String(x.pessoas_empresas || "") });
+      return { arquivados: ids.length, condominio: condNome(cid), unidade_local: x.unidade_local };
+    },
+  },
+  buscar_arquivos: {
+    description: "Procura documentos guardados (por assunto, empresa, tipo, unidade) e devolve título, unidade, valor, prazo e a análise. Condomínio vazio busca em todos.",
+    parameters: obj({ busca: str("Palavras-chave"), condominio: str() }, ["busca", "condominio"]),
+    run: ({ busca, condominio }) => {
+      const c = String(condominio || "").trim() ? findCond(condominio) : null;
+      const ks = norm(busca).split(" ").filter((k) => k.length > 2);
+      const r = S.arquivos.filter((a) => (!c || a.condominio_id === c.id))
+        .map((a) => ({ a, n: ks.filter((k) => norm(`${a.nome} ${a.titulo} ${a.tipo_doc} ${a.unidade_local} ${a.partes} ${a.resumo}`).includes(k)).length }))
+        .filter((x) => !ks.length || x.n).sort((x, y) => y.n - x.n || (y.a.criado || 0) - (x.a.criado || 0)).slice(0, 8)
+        .map(({ a }) => ({ titulo: a.titulo || a.nome, condominio: condNome(a.condominio_id), unidade_local: a.unidade_local || "", tipo: a.tipo_doc || "", valor: a.valor || "", prazo: a.prazo ? br(a.prazo) : "", guardado: brTs(a.criado), analise: String(a.resumo || "").slice(0, 1500) }));
+      return r.length ? r : "Nenhum arquivo encontrado.";
+    },
   },
   agendar_manutencao: {
     description: "Cadastra manutenção periódica (ex.: caixa d'água a cada 180 dias). proxima_em no formato AAAA-MM-DD.",
@@ -718,6 +767,7 @@ async function mediaParts(files) {
     let blob = null, mime = f.type;
     if (isImg(f.type)) { blob = await shrinkImg(f); mime = blob.type || "image/jpeg"; }
     else if (isAudio(f.type, f.name)) { try { blob = await toWav(f); mime = "audio/wav"; } catch { blob = f; mime = /\.(opus|ogg)$/i.test(f.name) || /opus|ogg/.test(f.type) ? "audio/ogg" : f.type || "audio/mpeg"; } }
+    else if (/^video\//.test(f.type)) { blob = f; mime = f.type; }
     else if (f.type === "application/pdf" || /^text\//.test(f.type) || /\.(csv|txt|md)$/i.test(f.name)) { blob = f; mime = f.type === "application/pdf" ? "application/pdf" : "text/plain"; }
     if (!blob || total + blob.size > 14 * 1048576) { ignorados.push(f.name); continue; }
     total += blob.size;
@@ -728,7 +778,8 @@ async function mediaParts(files) {
 
 // ---- conversa ----
 let pendFiles = [];   // anexos escolhidos e ainda não enviados
-let pendArq = [];     // ids de arquivos guardados esperando uma demanda
+let pendArq = [];     // ids de arquivos guardados esperando uma demanda ou arquivamento
+let pendMedia = [];   // o conteúdo desses arquivos, reenviado à IA até ela resolver
 let sending = false, ctl = null, shared = null;
 let rec = null, recT0 = 0, recTimer = null;
 
@@ -801,18 +852,21 @@ async function enviar() {
 
   try {
     let media = { parts: [], ignorados: [] };
+    const antigos = pendArq.length && pendMedia.length ? [...pendMedia] : [];
+    const nomesAntigos = antigos.length ? S.arquivos.filter((a) => pendArq.includes(a.id)).map((a) => a.nome).join(", ") : "";
     if (files.length) {
       bubEl.textContent = "Guardando os arquivos…";
       pendArq.push(...(await salvarArquivos(files)));
       bubEl.textContent = "Lendo os anexos…";
       media = await mediaParts(files);
+      pendMedia.push(...media.parts);
       bubEl.textContent = "Pensando…";
     }
     const conds = S.condominios.map((c) => c.nome).join(", ") || "nenhum ainda";
-    const anexoInfo = files.length ? `\n[Anexos desta mensagem: ${nomes}.${media.ignorados.length ? ` Não foi possível te mostrar: ${media.ignorados.join(", ")} (só ficaram guardados).` : ""}]` : "";
+    const anexoInfo = (nomesAntigos ? `\n[Arquivos recebidos antes e ainda não arquivados (reenviados abaixo): ${nomesAntigos}]` : "") + (files.length ? `\n[Anexos desta mensagem: ${nomes}.${media.ignorados.length ? ` Não foi possível te mostrar: ${media.ignorados.join(", ")} (só ficaram guardados).` : ""}]` : "");
     const hist = S.chat.slice(0, -2).slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: (m.text || "-") + (m.anexos ? `\n[anexos: ${m.anexos}]` : "") }] }));
     while (hist.length && hist[0].role !== "user") hist.shift();
-    const contents = [...hist, { role: "user", parts: [{ text: `[Agora: ${agora()}]${anexoInfo}\n${text || "(veja o anexo)"}` }, ...media.parts] }];
+    const contents = [...hist, { role: "user", parts: [{ text: `[Agora: ${agora()}]${anexoInfo}\n${text || "(veja o anexo)"}` }, ...antigos, ...media.parts] }];
     const system = `${REGRAS}\n\nCondomínios cadastrados: ${conds}.`;
 
     let resposta = "";
