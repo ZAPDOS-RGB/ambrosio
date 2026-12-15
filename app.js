@@ -438,7 +438,7 @@ const VIEWS = {
           <p class="muted small" style="margin:0">${adm ? "Pode colocar várias. O app usa a primeira da lista e, se ela falhar ou estiver sem limite, passa para a próxima. As chaves valem para toda a equipe." : (temIA() ? "Configuradas pelo administrador." : "Nenhuma configurada ainda. Peça ao administrador.")}</p>
           <div class="list" id="ia-ls"></div>
           ${adm ? `<div class="actions"><button class="btn" type="button" id="ia-add">${icon("plus")}Adicionar IA</button><button class="btn ghost" type="button" id="ia-varias">Colar várias chaves</button></div>
-          <label style="display:flex;align-items:flex-start;gap:10px;color:var(--ink)"><input type="checkbox" id="ia-gratis" style="width:22px;min-height:22px;flex:none" ${gratisLigado() ? "checked" : ""}><span>Reserva grátis sem chave (Kilo e LLM7)<br><span class="small muted">Entra só se as IAs acima falharem, ou se não houver nenhuma. São serviços públicos: as mensagens podem ser usadas por eles para treinar IA.</span></span></label>` : ""}</section>
+          <label style="display:flex;align-items:flex-start;gap:10px;color:var(--ink)"><input type="checkbox" id="ia-gratis" style="width:22px;min-height:22px;flex:none" ${gratisLigado() ? "checked" : ""}><span>IAs grátis já configuradas, sem chave (Kilo, LLM7 e OVH)<br><span class="small muted">Funcionam sem fazer nada. Se você colocar chaves acima, elas vêm primeiro e estas ficam de reserva. São serviços públicos: as mensagens podem ser usadas por eles para treinar IA.</span></span></label>` : ""}</section>
         <section class="card" style="display:grid;gap:12px"><h2>Equipe</h2>
           <p class="muted small" style="margin:0">${adm ? "Quem cria conta no app aparece aqui. Libere só quem é da equipe." : "Só o administrador libera novas pessoas."}</p>
           <div class="list" id="eq"></div></section>
@@ -453,7 +453,7 @@ const VIEWS = {
       const ias = listaIAs();
       $("#ia-ls").innerHTML = ias.map((x, i) => `<div class="item" style="cursor:default"><span class="t">${i + 1}. ${esc(nomeIA(x))}</span>
         <span class="meta"><span>${esc(ultimoModelo[x.id] || bomModelo[x.id] || "modelo automático")}</span><span class="tag ${x.ativo === false ? "andamento" : ""}">${x.ativo === false ? "Desligada" : "Ligada"}</span>${adm ? `<span>chave …${esc(String(x.chave || "").slice(-4))}</span>` : ""}</span>
-        ${adm ? `<span class="actions"><button class="btn ghost" data-ia-ed="${i}">Editar</button>${i ? `<button class="btn ghost" data-ia-up="${i}" aria-label="Subir">↑ Subir</button>` : ""}</span>` : ""}</div>`).join("") || empty("Nenhuma IA ainda.");
+        ${adm ? `<span class="actions"><button class="btn ghost" data-ia-ed="${i}">Editar</button>${i ? `<button class="btn ghost" data-ia-up="${i}" aria-label="Subir">↑ Subir</button>` : ""}</span>` : ""}</div>`).join("") + (gratisLigado() ? GRATIS.map((g) => `<div class="item" style="cursor:default"><span class="t">${esc(g.nome)}</span><span class="meta"><span>${esc(ultimoModelo[g.id] || "modelo automático")}</span><span class="tag">Pronta</span><span>reserva</span></span></div>`).join("") : "") || empty("Nenhuma IA ainda.");
       $$("[data-ia-ed]").forEach((b) => (b.onclick = () => editarIA(ias[Number(b.dataset.iaEd)])));
       $$("[data-ia-up]").forEach((b) => (b.onclick = guard(async () => { const i = Number(b.dataset.iaUp), l = [...ias]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; await salvarIAs(l); })));
       $("#eq").innerHTML = S.membros.map((m) => `<div class="item" style="cursor:default"><span class="t">${esc(m.nome || m.email)}</span>
@@ -682,6 +682,7 @@ const PROV = {
 const GRATIS = [
   { id: "gratis-kilo", tipo: "kilo", nome: "Kilo (grátis, sem chave)", url: "https://api.kilo.ai/api/gateway/v1", modelosUrl: "https://api.kilo.ai/api/gateway/models", soGratis: true },
   { id: "gratis-llm7", tipo: "llm7", nome: "LLM7 (grátis, sem chave)", url: "https://api.llm7.io/v1" },
+  { id: "gratis-ovh", tipo: "ovh", nome: "OVH (grátis, sem chave)", url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1" },
 ];
 const infoIA = (cfg) => PROV[cfg.tipo] || GRATIS.find((g) => g.tipo === cfg.tipo) || {};
 const nomeIA = (cfg) => infoIA(cfg).nome || cfg.tipo;
@@ -705,10 +706,18 @@ const b64ToBlob = (b64, type) => new Blob([Uint8Array.from(atob(b64), (c) => c.c
 const b64ToText = (b64) => { try { return new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return ""; } };
 const isAudioMime = (m) => /^audio\//.test(m || "");
 function falha(status, msg, extra = {}) { const e = new Error(msg); e.status = status; Object.assign(e, extra); return e; }
-async function http(url, opts, quem) {
+// Cada pedido tem tempo máximo: IA que trava não segura o app (passa para a próxima).
+async function http(url, opts, quem, tempo = 15000) {
   let r;
-  try { r = await fetch(url, opts); }
-  catch (e) { if (e?.name === "AbortError") throw e; throw falha(0, navigator.onLine === false ? "sem conexão" : "não foi possível conectar", { code: navigator.onLine === false ? "rede" : "bloqueio", quem }); }
+  const usuario = opts.signal, ctlT = new AbortController();
+  const t = setTimeout(() => ctlT.abort(), tempo);
+  const solta = () => ctlT.abort(); usuario?.addEventListener("abort", solta);
+  try { r = await fetch(url, { ...opts, signal: ctlT.signal }); }
+  catch (e) {
+    if (usuario?.aborted) throw new DOMException("parado", "AbortError");
+    if (ctlT.signal.aborted) throw falha(504, "demorou demais para responder", { quem });
+    throw falha(0, navigator.onLine === false ? "sem conexão" : "não foi possível conectar", { code: navigator.onLine === false ? "rede" : "bloqueio", quem }); }
+  finally { clearTimeout(t); usuario?.removeEventListener("abort", solta); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw falha(r.status, (typeof j.error === "string" ? j.error : j.error?.message) || j.message || j.detail || String(r.status), { quem });
   return j;
@@ -798,7 +807,7 @@ async function chamarGemini(cfg, { system, contents, tools, json, signal }, mode
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (tools) body.tools = [{ functionDeclarations: tools }];
   if (json) body.generationConfig.responseMimeType = "application/json";
-  return http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.chave }, body: JSON.stringify(body), signal }, "Gemini");
+  return http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.chave }, body: JSON.stringify(body), signal }, "Gemini", 60000);
 }
 
 // --- transcrição de áudio para IAs que não ouvem ---
@@ -821,7 +830,7 @@ async function transcrever(part, signal) {
       fd.append("model", m);
       fd.append("language", "pt");
       try {
-        const j = await http(`${P.url}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${cfg.chave}` }, body: fd, signal }, P.nome);
+        const j = await http(`${P.url}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${cfg.chave}` }, body: fd, signal }, P.nome, 60000);
         transcricoes.set(chave, j.text || "");
         return j.text || "";
       } catch (e) { if (e?.name === "AbortError") throw e; ultimo = e; if (![400, 404].includes(e.status)) break; }
@@ -886,7 +895,7 @@ async function chamarOpenAI(cfg, { system, contents, tools, json, signal }, mode
   if (json) body.response_format = { type: "json_object" };
   const headers = { "content-type": "application/json", ...authOpenAI(cfg) };
   if (cfg.tipo === "openrouter") headers["X-Title"] = "Ambrosio Central de Negocios";
-  const j = await http(`${urlIA(cfg)}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal }, nomeIA(cfg));
+  const j = await http(`${urlIA(cfg)}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal }, nomeIA(cfg), 60000);
   if (j.error) throw falha(502, j.error.message || "erro", { quem: nomeIA(cfg) });
   const msg = j.choices?.[0]?.message || {};
   const parts = [];
@@ -931,7 +940,7 @@ async function chamarClaude(cfg, { system, contents, tools, signal }, modelo) {
   const headers = { "content-type": "application/json", ...headersClaude(cfg) };
   if (/^claude-(opus|sonnet|fable|haiku)-5/.test(modelo)) body.output_config = { effort: "high" };
   if (/^claude-(opus-5|sonnet-5-5|fable-5)/.test(modelo)) { headers["anthropic-beta"] = "server-side-fallback-2026-07-01"; body.fallbacks = "default"; }
-  const j = await http("https://api.anthropic.com/v1/messages", { method: "POST", headers, body: JSON.stringify(body), signal }, PROV.claude.nome);
+  const j = await http("https://api.anthropic.com/v1/messages", { method: "POST", headers, body: JSON.stringify(body), signal }, PROV.claude.nome, 120000);
   if (j.stop_reason === "refusal") throw falha(0, "o Claude recusou esta mensagem", { quem: PROV.claude.nome, recusa: true });
   const parts = [];
   for (const b of j.content || []) {
@@ -946,12 +955,14 @@ const chamar = (cfg, req, modelo) => (cfg.tipo === "gemini" ? chamarGemini : cfg
 async function tentarIA(cfg, req) {
   const erros = [];
   for (const m of await ordemModelos(cfg, req)) {
+    if (req.prazo && Date.now() > req.prazo) break;
+    req.aviso?.(`Pensando… (${nomeIA(cfg)})`);
     try {
       const j = await chamar(cfg, req, m.id);
       bomModelo[cfg.id] = m.id; ultimoModelo[cfg.id] = m.id;
       return j;
     } catch (e) {
-      if (e?.name === "AbortError" || [401, 402, 403].includes(e.status) || e.code === "rede" || e.code === "bloqueio") throw e;
+      if (e?.name === "AbortError" || [401, 402, 403, 504].includes(e.status) || e.code === "rede" || e.code === "bloqueio") throw e;
       erros.push(e);
       const k = `${cfg.id}|${m.id}`;
       ruins.set(k, Date.now() + (e.status === 404 ? 12 * 3600e3 : e.status === 429 ? 60e3 : e.status >= 500 ? 30e3 : 10 * 60e3));
@@ -970,13 +981,15 @@ async function ia(req) {
   if (Date.now() > iaOkAte) iaOk = "";
   const ordem = [...lista].sort((a, b) => (b.id === iaOk) - (a.id === iaOk));
   const audio = temAudio(req.contents);
-  const erros = [];
+  const erros = [], prazo = Date.now() + 150000; // no máximo 2,5 min tentando
   for (let rodada = 0; rodada < 2; rodada++) {
-    if (rodada) { await espera(2500, req.signal); ruins.forEach((v, k) => { if (v - Date.now() < 90e3) ruins.delete(k); }); }
+    if (rodada && Date.now() + 20000 > prazo) break;
+    if (rodada) { req.aviso?.("Tentando de novo…"); await espera(2500, req.signal); ruins.forEach((v, k) => { if (v - Date.now() < 90e3) ruins.delete(k); }); }
     for (const cfg of ordem) {
+      if (Date.now() > prazo) break;
       try {
-        let r = req;
-        if (cfg.tipo !== "gemini" && audio) r = { ...req, contents: await semAudio(req.contents, req.signal) };
+        let r = { ...req, prazo };
+        if (cfg.tipo !== "gemini" && audio) r = { ...r, contents: await semAudio(req.contents, req.signal) };
         const j = await tentarIA(cfg, r);
         if (cfg.id !== ordem[0].id || iaOk) { iaOk = cfg.id; iaOkAte = Date.now() + 10 * 60000; }
         return j;
@@ -989,8 +1002,8 @@ async function ia(req) {
     }
     if (erros.every((e) => [400, 401, 402, 403, 404].includes(e.status) || e.pulaAudio || e.code === "bloqueio")) break; // não adianta repetir
   }
-  const e = erros[erros.length - 1];
-  e.todos = erros;
+  const e = erros[erros.length - 1] || falha(504, "demorou demais", { quem: "IA" });
+  e.todos = erros.length ? erros : [e];
   throw e;
 }
 // Testa uma IA: acha os modelos e faz uma pergunta curta. Devolve { modelo, total }.
@@ -1011,6 +1024,7 @@ function explica(e) {
   if (s === 404) return "nenhum modelo disponível";
   if (s === 429) return "limite de uso atingido por agora";
   if (s === 413) return "arquivos grandes demais";
+  if (s === 504) return "demorou demais";
   if (s >= 500 || s === 529) return "sobrecarregada";
   return m || "erro";
 }
@@ -1275,7 +1289,7 @@ async function enviar() {
 
     let resposta = "";
     for (let volta = 0; volta < 8; volta++) {
-      const j = await ia({ system, contents, tools: TOOL_DECL, signal: ctl.signal });
+      const j = await ia({ system, contents, tools: TOOL_DECL, signal: ctl.signal, aviso: (t) => { bubEl.textContent = t; } });
       const cand = j.candidates?.[0];
       if (!cand?.content?.parts?.length) { resposta = cand?.finishReason === "SAFETY" || j.promptFeedback?.blockReason ? "Não consigo ajudar com essa mensagem. Tente reformular." : "Não recebi resposta. Tente de novo."; break; }
       contents.push(cand.content);
