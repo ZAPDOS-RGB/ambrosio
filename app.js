@@ -437,21 +437,22 @@ const VIEWS = {
         <section class="card" style="display:grid;gap:12px"><h2>Inteligências artificiais</h2>
           <p class="muted small" style="margin:0">${adm ? "Pode colocar várias. O app usa a primeira da lista e, se ela falhar ou estiver sem limite, passa para a próxima. As chaves valem para toda a equipe." : (temIA() ? "Configuradas pelo administrador." : "Nenhuma configurada ainda. Peça ao administrador.")}</p>
           <div class="list" id="ia-ls"></div>
-          ${adm ? `<button class="btn" type="button" id="ia-add">${icon("plus")}Adicionar IA</button>` : ""}</section>
+          ${adm ? `<div class="actions"><button class="btn" type="button" id="ia-add">${icon("plus")}Adicionar IA</button><button class="btn ghost" type="button" id="ia-varias">Colar várias chaves</button></div>
+          <label style="display:flex;align-items:flex-start;gap:10px;color:var(--ink)"><input type="checkbox" id="ia-gratis" style="width:22px;min-height:22px;flex:none" ${gratisLigado() ? "checked" : ""}><span>Reserva grátis sem chave (Kilo e LLM7)<br><span class="small muted">Entra só se as IAs acima falharem, ou se não houver nenhuma. São serviços públicos: as mensagens podem ser usadas por eles para treinar IA.</span></span></label>` : ""}</section>
         <section class="card" style="display:grid;gap:12px"><h2>Equipe</h2>
           <p class="muted small" style="margin:0">${adm ? "Quem cria conta no app aparece aqui. Libere só quem é da equipe." : "Só o administrador libera novas pessoas."}</p>
           <div class="list" id="eq"></div></section>
         <section class="card" style="display:grid;gap:12px"><h2>Sua conta</h2>
           <p class="small" style="margin:0">${esc(perfil?.nome || "")} · ${esc(me?.email || "")}${adm ? " · administrador" : ""}</p>
           <div class="actions"><button class="btn ghost" type="button" id="sair">Sair</button></div></section></div>`;
-      if (adm) $("#ia-add").onclick = () => editarIA({});
+      if (adm) { $("#ia-add").onclick = () => editarIA({}); $("#ia-varias").onclick = colarChaves; $("#ia-gratis").onchange = guard(async (e) => { await salvarConfig({ ias_gratis: e.target.checked }); toast(e.target.checked ? "Reserva grátis ligada" : "Reserva grátis desligada"); }); }
       $("#sair").onclick = async () => { await sb.auth.signOut(); location.reload(); };
     },
     draw() {
       const adm = !!perfil?.admin;
       const ias = listaIAs();
-      $("#ia-ls").innerHTML = ias.map((x, i) => `<div class="item" style="cursor:default"><span class="t">${i + 1}. ${esc(PROV[x.tipo]?.nome || x.tipo)}</span>
-        <span class="meta"><span>${esc(x.modelo || PROV[x.tipo]?.modelo || "")}</span><span class="tag ${x.ativo === false ? "andamento" : ""}">${x.ativo === false ? "Desligada" : "Ligada"}</span>${adm ? `<span>chave …${esc(String(x.chave || "").slice(-4))}</span>` : ""}</span>
+      $("#ia-ls").innerHTML = ias.map((x, i) => `<div class="item" style="cursor:default"><span class="t">${i + 1}. ${esc(nomeIA(x))}</span>
+        <span class="meta"><span>${esc(ultimoModelo[x.id] || bomModelo[x.id] || "modelo automático")}</span><span class="tag ${x.ativo === false ? "andamento" : ""}">${x.ativo === false ? "Desligada" : "Ligada"}</span>${adm ? `<span>chave …${esc(String(x.chave || "").slice(-4))}</span>` : ""}</span>
         ${adm ? `<span class="actions"><button class="btn ghost" data-ia-ed="${i}">Editar</button>${i ? `<button class="btn ghost" data-ia-up="${i}" aria-label="Subir">↑ Subir</button>` : ""}</span>` : ""}</div>`).join("") || empty("Nenhuma IA ainda.");
       $$("[data-ia-ed]").forEach((b) => (b.onclick = () => editarIA(ias[Number(b.dataset.iaEd)])));
       $$("[data-ia-up]").forEach((b) => (b.onclick = guard(async () => { const i = Number(b.dataset.iaUp), l = [...ias]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; await salvarIAs(l); })));
@@ -535,41 +536,86 @@ function verArquivo(a) {
   });
 }
 
-async function salvarIAs(lista) {
-  const data = { ...S.config, ias: lista };
+async function salvarConfig(extra) {
+  const data = { ...S.config, ...extra };
   delete data.gemini_chave; delete data.gemini_modelo;
   const { error } = await sb.from("docs").upsert({ id: CONFIG_ID, col: "config", data }); if (error) throw error;
   S.config = data; iaOk = ""; refresh();
 }
+const salvarIAs = (lista) => salvarConfig({ ias: lista.map(({ modelo, ...x }) => x) });
+const txtTeste = (r) => `Funcionando. Achei ${r.total} modelo${r.total === 1 ? "" : "s"}; agora está usando ${r.modelo}. Se um sair do ar, o app troca sozinho.`;
 function editarIA(x) {
   const novo = !x.id;
   const op = (t) => `<option value="${t}" ${t === (x.tipo || "gemini") ? "selected" : ""}>${esc(PROV[t].nome)} · ${esc(PROV[t].nota)}</option>`;
   sheet(novo ? "Adicionar IA" : "Editar IA", `<form id="f">
+    <label>Chave da API<input name="chave" id="ia-chave" type="password" autocomplete="off" value="${esc(x.chave || "")}"></label>
     <label>Qual IA<select name="tipo" id="ia-tipo" ${novo ? "" : "disabled"}>${Object.keys(PROV).map(op).join("")}</select></label>
+    <p class="small muted" style="margin:-4px 0 0" id="ia-det"></p>
+    <label id="ia-url-l">Endereço (termina em /v1)<input name="url" id="ia-url" inputmode="url" autocomplete="off" value="${esc(x.url || "")}"></label>
     <p class="small" style="margin:0" id="ia-link"></p>
-    <label>Chave da API<input name="chave" id="ia-chave" type="password" autocomplete="off" required value="${esc(x.chave || "")}"></label>
-    <label>Modelo<input name="modelo" id="ia-modelo" value="${esc(x.modelo || "")}"></label>
+    <p class="small muted" style="margin:0">O modelo é escolhido sozinho: o app vê quais a conta tem, usa o melhor e troca se um sair do ar.</p>
     <label style="display:flex;align-items:center;gap:10px;color:var(--ink)"><input type="checkbox" name="ativo" id="ia-ativo" style="width:22px;min-height:22px" ${x.ativo === false ? "" : "checked"}> Ligada</label>
     <div class="actions"><button class="btn" type="submit">Salvar e testar</button>${novo ? "" : '<button class="btn danger" type="button" id="del">Remover</button>'}</div>
     <p class="small muted" style="margin:0" id="ia-res" role="status"></p></form>`, (el, close) => {
-    const sync = () => { const t = $("#ia-tipo", el).value, P = PROV[t]; $("#ia-link", el).innerHTML = `Pegue a chave em <a href="${P.link}" target="_blank" rel="noopener">${esc(P.link.replace("https://", ""))}</a>`; $("#ia-chave", el).placeholder = P.dica; $("#ia-modelo", el).placeholder = P.modelo; if (novo) $("#ia-modelo", el).value = P.modelo; };
-    $("#ia-tipo", el).onchange = sync; sync(); if (!novo) $("#ia-modelo", el).value = x.modelo || PROV[x.tipo].modelo;
+    const sync = () => {
+      const t = $("#ia-tipo", el).value, P = PROV[t];
+      $("#ia-link", el).innerHTML = P.link ? `${t === "freellmapi" ? "Instale o servidor" : "Pegue a chave grátis"} em <a href="${P.link}" target="_blank" rel="noopener">${esc(P.link.replace("https://", ""))}</a>${t === "freellmapi" ? `. No servidor, coloque <b>DASHBOARD_ORIGINS=${esc(location.origin)}</b> para o app poder falar com ele.` : ""}` : "";
+      $("#ia-chave", el).placeholder = P.dica;
+      $("#ia-url-l", el).hidden = !P.pedeUrl;
+      $("#ia-url", el).placeholder = P.urlPadrao || "https://…/v1";
+    };
+    $("#ia-chave", el).oninput = () => {
+      if (!novo) return;
+      const t = detectarTipo($("#ia-chave", el).value);
+      if (t) { $("#ia-tipo", el).value = t; $("#ia-det", el).textContent = `Reconheci: chave do ${PROV[t].nome}.`; sync(); } else $("#ia-det", el).textContent = "";
+    };
+    $("#ia-tipo", el).onchange = sync; sync();
     $("#f", el).onsubmit = async (e) => {
       e.preventDefault();
       const out = $("#ia-res", el), b = $("button[type=submit]", el);
-      const cfg = { id: x.id || uid(), tipo: x.tipo || $("#ia-tipo", el).value, chave: $("#ia-chave", el).value.trim(), modelo: $("#ia-modelo", el).value.trim(), ativo: $("#ia-ativo", el).checked };
-      b.disabled = true; out.textContent = "Testando…";
+      const tipo = x.tipo || $("#ia-tipo", el).value;
+      const cfg = { id: x.id || uid(), tipo, chave: $("#ia-chave", el).value.trim(), ativo: $("#ia-ativo", el).checked };
+      if (PROV[tipo].pedeUrl) cfg.url = $("#ia-url", el).value.trim() || PROV[tipo].urlPadrao || "";
+      if (!cfg.chave && !PROV[tipo].pedeUrl) { out.textContent = "Cole a chave."; return; }
+      if (PROV[tipo].pedeUrl && !cfg.url) { out.textContent = "Coloque o endereço."; return; }
+      b.disabled = true; out.textContent = "Procurando os modelos e testando…";
       let ok = true;
-      try { await testarIA(cfg); } catch (err) { ok = false; out.textContent = `Não respondeu: ${explica(err)}. ${err.message && explica(err) !== err.message ? `(${err.message})` : ""}`; }
+      try { out.textContent = txtTeste(await testarIA(cfg)); } catch (err) { ok = false; out.textContent = `Não respondeu: ${explica(err)}. ${err.message && explica(err) !== err.message ? `(${err.message})` : ""}`; }
       try {
         const l = [...listaIAs()]; const i = l.findIndex((y) => y.id === cfg.id);
         if (i < 0) l.push(cfg); else l[i] = cfg;
         await salvarIAs(l);
       } catch { out.textContent = "Não foi possível salvar."; b.disabled = false; return; }
       b.disabled = false;
-      if (ok) { close(); toast("IA salva e funcionando"); } else out.textContent += " Foi salva assim mesmo; confira a chave e o modelo.";
+      if (ok) { close(); toast("IA salva e funcionando"); } else out.textContent += " Foi salva assim mesmo; confira a chave.";
     };
     $("#del", el) && confirmBtn($("#del", el), "Toque de novo para remover", guard(async () => { await salvarIAs(listaIAs().filter((y) => y.id !== x.id)); close(); }));
+  });
+}
+// Cola várias chaves de uma vez: o app reconhece de qual IA é cada uma e testa todas.
+function colarChaves() {
+  sheet("Colar várias chaves", `<form id="f">
+    <p class="small muted" style="margin:0">Cole as chaves (uma por linha, ou o texto inteiro onde elas estão). O app reconhece Gemini, Groq, OpenRouter, Cerebras, GitHub, ChatGPT e Claude sozinho.</p>
+    <label>Chaves<textarea id="ck" rows="6" autocomplete="off" spellcheck="false" placeholder="AIza…&#10;gsk_…&#10;sk-or-…"></textarea></label>
+    <button class="btn" type="submit">Adicionar e testar</button>
+    <div class="list" id="ck-res"></div></form>`, (el) => {
+    $("#f", el).onsubmit = guard(async (e) => {
+      e.preventDefault();
+      const tokens = [...new Set(($("#ck", el).value.match(/[\w-]{20,}/g) || []))];
+      const ja = new Set(listaIAs().map((y) => y.chave));
+      const achadas = tokens.map((t) => ({ chave: t, tipo: detectarTipo(t) })).filter((y) => y.tipo && y.tipo !== "mistral" && !ja.has(y.chave));
+      const res = $("#ck-res", el);
+      if (!achadas.length) { res.innerHTML = empty(tokens.length ? "Não reconheci nenhuma chave nova. Use Adicionar IA e escolha qual é." : "Cole pelo menos uma chave."); return; }
+      const novas = [];
+      res.innerHTML = achadas.map((y, i) => `<div class="item" style="cursor:default"><span class="t">${esc(PROV[y.tipo].nome)} · …${esc(y.chave.slice(-4))}</span><span class="meta" id="ck-${i}">testando…</span></div>`).join("");
+      await Promise.all(achadas.map(async (y, i) => {
+        const cfg = { id: uid(), tipo: y.tipo, chave: y.chave, ativo: true };
+        try { const r = await testarIA(cfg); $(`#ck-${i}`, el).textContent = `✅ funcionando (${r.modelo})`; } catch (err) { $(`#ck-${i}`, el).textContent = `⚠️ ${explica(err)} (salva assim mesmo)`; }
+        novas[i] = cfg;
+      }));
+      await salvarIAs([...listaIAs(), ...novas.filter(Boolean)]);
+      toast(`${achadas.length} chave${achadas.length > 1 ? "s" : ""} adicionada${achadas.length > 1 ? "s" : ""}`);
+    });
   });
 }
 
@@ -617,21 +663,40 @@ function novaManut() {
   });
 }
 
-// ================= IAs (várias, uma de reserva da outra) =================
+// ================= IAs (várias, uma de reserva da outra; modelos escolhidos sozinhos) =================
+// Ideia do FreeLLMAPI dentro do app: cada IA lista os modelos que tem, o app escolhe o melhor,
+// e se um modelo ou uma IA falhar (limite, fora do ar, modelo aposentado) passa para o próximo.
 const PROV = {
-  gemini: { nome: "Gemini (Google)", nota: "grátis", modelo: "gemini-flash-latest", link: "https://aistudio.google.com/apikey", dica: "AIza…", audio: true, pdf: true },
-  groq: { nome: "Groq", nota: "grátis", modelo: "meta-llama/llama-4-scout-17b-16e-instruct", link: "https://console.groq.com/keys", dica: "gsk_…", url: "https://api.groq.com/openai/v1", pdf: false, transcreve: "whisper-large-v3-turbo" },
-  openrouter: { nome: "OpenRouter", nota: "vários modelos; os que terminam em :free são grátis", modelo: "openrouter/auto", link: "https://openrouter.ai/settings/keys", dica: "sk-or-…", url: "https://openrouter.ai/api/v1", pdf: true },
-  openai: { nome: "ChatGPT (OpenAI)", nota: "pago por uso", modelo: "gpt-4.1-mini", link: "https://platform.openai.com/api-keys", dica: "sk-…", url: "https://api.openai.com/v1", pdf: true, transcreve: "whisper-1" },
-  claude: { nome: "Claude (Anthropic)", nota: "pago por uso", modelo: "claude-opus-5-5", link: "https://console.anthropic.com/settings/keys", dica: "sk-ant-…", pdf: true },
+  gemini: { nome: "Gemini (Google)", nota: "grátis", link: "https://aistudio.google.com/apikey", dica: "AIza…", chave: /^AIza[\w-]{30,}$/, tipo: "gemini", audio: true, pdf: true },
+  groq: { nome: "Groq", nota: "grátis, também transcreve áudio", link: "https://console.groq.com/keys", dica: "gsk_…", chave: /^gsk_\w{20,}$/, url: "https://api.groq.com/openai/v1", transcreve: "whisper-large-v3-turbo" },
+  openrouter: { nome: "OpenRouter", nota: "grátis (modelos :free)", link: "https://openrouter.ai/settings/keys", dica: "sk-or-…", chave: /^sk-or-[\w-]{20,}$/, url: "https://openrouter.ai/api/v1", pdf: true, soGratis: true },
+  cerebras: { nome: "Cerebras", nota: "grátis", link: "https://cloud.cerebras.ai/platform", dica: "csk-…", chave: /^csk-[\w-]{20,}$/, url: "https://api.cerebras.ai/v1" },
+  mistral: { nome: "Mistral", nota: "grátis (plano Experiment)", link: "https://console.mistral.ai/api-keys", dica: "32 letras e números", chave: /^[A-Za-z0-9]{32}$/, url: "https://api.mistral.ai/v1" },
+  github: { nome: "GitHub Models", nota: "grátis com conta GitHub", link: "https://github.com/settings/personal-access-tokens/new", dica: "github_pat_… (permissão Models)", chave: /^(github_pat_|ghp_)\w{20,}$/, url: "https://models.github.ai/inference", modelosUrl: "https://models.github.ai/catalog/models" },
+  openai: { nome: "ChatGPT (OpenAI)", nota: "pago por uso", link: "https://platform.openai.com/api-keys", dica: "sk-…", chave: /^sk-(?!or-|ant-)[\w-]{20,}$/, url: "https://api.openai.com/v1", pdf: true, transcreve: "whisper-1" },
+  claude: { nome: "Claude (Anthropic)", nota: "pago por uso", link: "https://console.anthropic.com/settings/keys", dica: "sk-ant-…", chave: /^sk-ant-[\w-]{20,}$/, tipo: "claude", pdf: true },
+  freellmapi: { nome: "FreeLLMAPI (seu servidor)", nota: "junta dezenas de IAs grátis numa só", link: "https://github.com/tashfeenahmed/freellmapi", dica: "freellmapi-…", chave: /^freellmapi-[\w-]+$/, pedeUrl: true, urlPadrao: "http://localhost:3001/v1", fixos: ["auto", "auto:smart", "auto:fast"] },
+  outro: { nome: "Outra (compatível com OpenAI)", nota: "qualquer endereço /v1", link: "", dica: "chave", pedeUrl: true },
 };
-// Gemini: modelos de reserva quando o escolhido está sobrecarregado.
-const RESERVAS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
+// Reservas grátis que funcionam sem chave (limite por aparelho). O administrador pode desligar.
+const GRATIS = [
+  { id: "gratis-kilo", tipo: "kilo", nome: "Kilo (grátis, sem chave)", url: "https://api.kilo.ai/api/gateway/v1", modelosUrl: "https://api.kilo.ai/api/gateway/models", soGratis: true },
+  { id: "gratis-llm7", tipo: "llm7", nome: "LLM7 (grátis, sem chave)", url: "https://api.llm7.io/v1" },
+];
+const infoIA = (cfg) => PROV[cfg.tipo] || GRATIS.find((g) => g.tipo === cfg.tipo) || {};
+const nomeIA = (cfg) => infoIA(cfg).nome || cfg.tipo;
+const urlIA = (cfg) => String(cfg.url || infoIA(cfg).url || infoIA(cfg).urlPadrao || "").replace(/\/+$/, "");
+const detectarTipo = (chave) => Object.keys(PROV).find((t) => PROV[t].chave?.test(chave.trim())) || "";
+
 const listaIAs = () => {
   if (Array.isArray(S.config.ias)) return S.config.ias;
-  return S.config.gemini_chave ? [{ id: "gemini-1", tipo: "gemini", chave: S.config.gemini_chave, modelo: S.config.gemini_modelo || PROV.gemini.modelo, ativo: true }] : [];
+  return S.config.gemini_chave ? [{ id: "gemini-1", tipo: "gemini", chave: S.config.gemini_chave, ativo: true }] : [];
 };
-const iasAtivas = () => listaIAs().filter((x) => x.ativo !== false && x.chave && PROV[x.tipo]);
+const gratisLigado = () => S.config.ias_gratis !== false;
+const iasAtivas = () => [
+  ...listaIAs().filter((x) => x.ativo !== false && PROV[x.tipo] && (x.chave || PROV[x.tipo].pedeUrl)),
+  ...(gratisLigado() ? GRATIS : []),
+];
 const temIA = () => iasAtivas().length > 0;
 let iaOk = "", iaOkAte = 0; // última IA que respondeu: vai na frente por 10 min, depois volta a ordem dos Ajustes
 const espera = (ms, signal) => new Promise((res, rej) => { const t = setTimeout(res, ms); signal?.addEventListener("abort", () => { clearTimeout(t); rej(new DOMException("parado", "AbortError")); }); });
@@ -643,28 +708,97 @@ function falha(status, msg, extra = {}) { const e = new Error(msg); e.status = s
 async function http(url, opts, quem) {
   let r;
   try { r = await fetch(url, opts); }
-  catch (e) { if (e?.name === "AbortError") throw e; throw falha(0, "sem conexão", { code: "rede", quem }); }
+  catch (e) { if (e?.name === "AbortError") throw e; throw falha(0, navigator.onLine === false ? "sem conexão" : "não foi possível conectar", { code: navigator.onLine === false ? "rede" : "bloqueio", quem }); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw falha(r.status, j.error?.message || j.message || String(r.status), { quem });
+  if (!r.ok) throw falha(r.status, (typeof j.error === "string" ? j.error : j.error?.message) || j.message || j.detail || String(r.status), { quem });
   return j;
+}
+const authOpenAI = (cfg) => (cfg.chave ? { authorization: `Bearer ${cfg.chave}` } : {});
+const headersClaude = (cfg) => ({ "x-api-key": cfg.chave, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" });
+
+// --- descobrir e escolher modelos ---
+const FORA = /whisper|tts|speech|transcri|embed|moderation|guard|rerank|dall-?e|imagen|image-|-image|veo|lyria|realtime|audio|aqa|search|ocr|computer-use|robotics|learnlm|codestral-embed|safety|prompt-guard|sora|clip|-native-|live-|babbage|davinci/i;
+const VISAO = /gemini|claude|gpt-4o|gpt-4\.1|gpt-5|o3|o4|llama-4|scout|maverick|vision|-vl|vl-|pixtral|mistral-(medium|small)|gemma-3|glm-4\.\dv|qwen.*vl|kimi-k2\.5|grok-4/i;
+function nota(id, tipo) {
+  const s = id.toLowerCase();
+  let n = 0;
+  const ver = s.match(/(?:gemini|claude-[a-z]+|gpt|llama|qwen|glm|kimi-k|deepseek-v|mistral-[a-z]+)-?(\d+(?:[.-]\d)?)/);
+  if (ver) n += parseFloat(ver[1].replace("-", ".")) * 10;
+  const tam = s.match(/(\d+)b\b/); if (tam) n += Math.min(40, Math.log2(+tam[1]) * 5);
+  if (/latest/.test(s)) n += tipo === "gemini" ? 40 : 25;
+  if (/preview|exp|beta|alpha/.test(s)) n -= 8;
+  if (/\b(nano|tiny|1b|3b|mini-?lm)\b|-lite|-8b|-3b|-1b|small/.test(s)) n -= 12;
+  if (/mini/.test(s)) n -= tipo === "openai" ? -10 : 6; // na OpenAI o mini é o custo-benefício
+  if (tipo === "gemini") n += /flash/.test(s) && !/lite/.test(s) ? 30 : /pro/.test(s) ? 15 : 0; // flash: rápido e com mais cota grátis
+  if (tipo === "claude") n += /opus/.test(s) ? 30 : /sonnet/.test(s) ? 20 : /fable|mythos/.test(s) ? -50 : 0;
+  if (/gpt-oss-120b|llama-4-maverick|qwen3-235b|qwen3-coder|kimi-k2|deepseek-v3|deepseek-r1|glm-4\.[5-9]|mistral-large|mistral-medium|gpt-4\.1|gpt-4o\b|gpt-5/.test(s)) n += 35;
+  if (/chat|instruct|it\b/.test(s)) n += 2;
+  return n;
+}
+const CACHE_MOD = "ambrosio-modelos";
+const memMod = (() => { try { return JSON.parse(localStorage.getItem(CACHE_MOD) || "{}"); } catch { return {}; } })();
+const chaveMod = (cfg) => `${cfg.id}:${String(cfg.chave || "").slice(-6)}:${urlIA(cfg)}`;
+const ruins = new Map(); // "cfg|modelo" -> até quando evitar
+const bomModelo = {}; // cfg.id -> último modelo que respondeu
+async function listarModelos(cfg, signal) {
+  const P = infoIA(cfg);
+  if (P.fixos) return P.fixos.map((id) => ({ id, visao: true }));
+  if (cfg.tipo === "gemini") {
+    const j = await http("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { headers: { "x-goog-api-key": cfg.chave }, signal }, P.nome);
+    return (j.models || []).filter((m) => (m.supportedGenerationMethods || []).includes("generateContent") && /gemini/i.test(m.name)).map((m) => ({ id: m.name.replace(/^models\//, ""), visao: true }));
+  }
+  if (cfg.tipo === "claude") {
+    const j = await http("https://api.anthropic.com/v1/models?limit=100", { headers: headersClaude(cfg), signal }, P.nome);
+    return (j.data || []).map((m) => ({ id: m.id, visao: true }));
+  }
+  const j = await http(P.modelosUrl || `${urlIA(cfg)}/models`, { headers: authOpenAI(cfg), signal }, P.nome);
+  const arr = Array.isArray(j) ? j : j.data || j.models || [];
+  return arr.map((m) => {
+    const id = m.id || m.name; if (!id) return null;
+    const precos = m.pricing ? [m.pricing.prompt, m.pricing.completion].map(Number) : null;
+    const gratis = /:free$/.test(id) || (precos && precos.every((v) => v === 0));
+    if (P.soGratis && !gratis) return null;
+    const params = m.supported_parameters || m.capabilities;
+    const ferramentas = Array.isArray(params) ? params.some((p) => /tools|tool-calling|function/.test(p)) : params?.function_calling;
+    if (ferramentas === false || (Array.isArray(params) && params.length && !ferramentas)) return null;
+    const mods = m.architecture?.input_modalities || m.supported_input_modalities;
+    return { id, visao: Array.isArray(mods) ? mods.includes("image") : m.capabilities?.vision ?? null, ctx: m.context_length || 0 };
+  }).filter(Boolean);
+}
+async function modelos(cfg, signal) {
+  const k = chaveMod(cfg), c = memMod[k];
+  let lista = c && Date.now() - c.em < 12 * 3600e3 ? c.lista : null;
+  if (!lista) {
+    try {
+      lista = (await listarModelos(cfg, signal)).filter((m) => !FORA.test(m.id));
+      lista.forEach((m) => { m.n = nota(m.id, cfg.tipo) + Math.min(10, (m.ctx || 0) / 100000); if (m.visao == null) m.visao = VISAO.test(m.id); });
+      lista.sort((a, b) => b.n - a.n);
+      if (lista.length) { memMod[k] = { em: Date.now(), lista: lista.slice(0, 40) }; try { localStorage.setItem(CACHE_MOD, JSON.stringify(memMod)); } catch {} }
+    } catch (e) {
+      if (e?.name === "AbortError" || [401, 403].includes(e.status)) throw e;
+      lista = c?.lista || [];
+    }
+  }
+  if (!lista.length) throw falha(404, "nenhum modelo disponível nesta conta", { quem: nomeIA(cfg) });
+  return lista;
+}
+const temImagem = (contents) => contents.some((c) => c.parts.some((p) => p.inlineData && /^image\//.test(p.inlineData.mimeType)));
+async function ordemModelos(cfg, req) {
+  const lista = await modelos(cfg, req.signal);
+  const img = temImagem(req.contents), agora = Date.now();
+  return [...lista]
+    .filter((m) => (ruins.get(`${cfg.id}|${m.id}`) || 0) < agora)
+    .sort((a, b) => (b.id === bomModelo[cfg.id]) - (a.id === bomModelo[cfg.id]) || (img ? b.visao - a.visao : 0) || b.n - a.n)
+    .slice(0, 4);
 }
 
 // --- Gemini ---
-async function chamarGemini(cfg, { system, contents, tools, json, signal }) {
-  const body = { contents: contents.map((c) => ({ role: c.role, parts: c.parts.map(({ text, thought, thoughtSignature, inlineData, functionCall, functionResponse }) => ({ text, thought, thoughtSignature, inlineData, functionCall, functionResponse })) })), generationConfig: { temperature: 0.3 } };
+async function chamarGemini(cfg, { system, contents, tools, json, signal }, modelo) {
+  const body = { contents: contents.map((c) => ({ role: c.role, parts: c.parts.map(({ text, thought, thoughtSignature, inlineData, functionCall, functionResponse }) => ({ text, thought, thoughtSignature, inlineData, functionCall: functionCall && { name: functionCall.name, args: functionCall.args }, functionResponse: functionResponse && { name: functionResponse.name, response: functionResponse.response } })) })), generationConfig: { temperature: 0.3 } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (tools) body.tools = [{ functionDeclarations: tools }];
   if (json) body.generationConfig.responseMimeType = "application/json";
-  let ultimo;
-  for (const modelo of [...new Set([cfg.modelo || PROV.gemini.modelo, ...RESERVAS])]) {
-    try {
-      return await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.chave }, body: JSON.stringify(body), signal }, "Gemini");
-    } catch (e) {
-      ultimo = e;
-      if (e?.name === "AbortError" || e.code === "rede" || [400, 401, 403].includes(e.status)) throw e;
-    }
-  }
-  throw ultimo;
+  return http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.chave }, body: JSON.stringify(body), signal }, "Gemini");
 }
 
 // --- transcrição de áudio para IAs que não ouvem ---
@@ -672,16 +806,28 @@ const transcricoes = new Map();
 async function transcrever(part, signal) {
   const chave = part.inlineData.data.length + ":" + part.inlineData.data.slice(0, 80);
   if (transcricoes.has(chave)) return transcricoes.get(chave);
-  const quem = iasAtivas().find((x) => PROV[x.tipo].transcreve);
-  if (!quem) return null;
-  const fd = new FormData();
-  const ext = part.inlineData.mimeType.includes("wav") ? "wav" : part.inlineData.mimeType.includes("ogg") ? "ogg" : "mp3";
-  fd.append("file", b64ToBlob(part.inlineData.data, part.inlineData.mimeType), "audio." + ext);
-  fd.append("model", quem.modelo_audio || PROV[quem.tipo].transcreve);
-  fd.append("language", "pt");
-  const j = await http(`${PROV[quem.tipo].url}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${quem.chave}` }, body: fd, signal }, PROV[quem.tipo].nome);
-  transcricoes.set(chave, j.text || "");
-  return j.text || "";
+  const quem = iasAtivas().filter((x) => PROV[x.tipo]?.transcreve);
+  if (!quem.length) return null;
+  let ultimo;
+  for (const cfg of quem) {
+    const P = PROV[cfg.tipo];
+    for (const modelo of [P.transcreve, "descobrir"]) {
+      let m = modelo;
+      if (m === "descobrir") m = (await listarModelos(cfg, signal).catch(() => [])).map((x) => x.id).find((id) => /whisper|transcribe/i.test(id) && id !== P.transcreve);
+      if (!m) break;
+      const fd = new FormData();
+      const ext = part.inlineData.mimeType.includes("wav") ? "wav" : part.inlineData.mimeType.includes("ogg") ? "ogg" : "mp3";
+      fd.append("file", b64ToBlob(part.inlineData.data, part.inlineData.mimeType), "audio." + ext);
+      fd.append("model", m);
+      fd.append("language", "pt");
+      try {
+        const j = await http(`${P.url}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${cfg.chave}` }, body: fd, signal }, P.nome);
+        transcricoes.set(chave, j.text || "");
+        return j.text || "";
+      } catch (e) { if (e?.name === "AbortError") throw e; ultimo = e; if (![400, 404].includes(e.status)) break; }
+    }
+  }
+  throw ultimo;
 }
 async function semAudio(contents, signal) {
   const out = [];
@@ -710,15 +856,15 @@ function comIds(contents) {
   }) }));
 }
 
-// --- OpenAI, Groq, OpenRouter (mesmo formato) ---
-async function chamarOpenAI(cfg, { system, contents, tools, json, signal }) {
-  const P = PROV[cfg.tipo];
+// --- OpenAI e todas as compatíveis (Groq, OpenRouter, Cerebras, Mistral, GitHub, FreeLLMAPI, Kilo, LLM7…) ---
+async function chamarOpenAI(cfg, { system, contents, tools, json, signal }, modelo) {
+  const P = infoIA(cfg);
   const msgs = system ? [{ role: "system", content: system }] : [];
   for (const c of comIds(contents)) {
     if (c.role === "model") {
       const text = c.parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("");
       const calls = c.parts.filter((p) => p.functionCall).map((p) => ({ id: p.functionCall.id, type: "function", function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args || {}) } }));
-      msgs.push({ role: "assistant", content: text || null, ...(calls.length ? { tool_calls: calls } : {}) });
+      msgs.push({ role: "assistant", content: text || (calls.length ? null : ""), ...(calls.length ? { tool_calls: calls } : {}) });
       continue;
     }
     const conteudo = [];
@@ -735,22 +881,23 @@ async function chamarOpenAI(cfg, { system, contents, tools, json, signal }) {
     }
     if (conteudo.length) msgs.push({ role: "user", content: conteudo.length === 1 && conteudo[0].type === "text" ? conteudo[0].text : conteudo });
   }
-  const body = { model: cfg.modelo || P.modelo, messages: msgs };
+  const body = { model: modelo, messages: msgs };
   if (tools) body.tools = tools.map((t) => ({ type: "function", function: t }));
   if (json) body.response_format = { type: "json_object" };
-  const headers = { "content-type": "application/json", authorization: `Bearer ${cfg.chave}` };
-  if (cfg.tipo === "openrouter") { headers["X-Title"] = "Ambrosio Central de Negocios"; }
-  const j = await http(`${P.url}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal }, P.nome);
+  const headers = { "content-type": "application/json", ...authOpenAI(cfg) };
+  if (cfg.tipo === "openrouter") headers["X-Title"] = "Ambrosio Central de Negocios";
+  const j = await http(`${urlIA(cfg)}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal }, nomeIA(cfg));
+  if (j.error) throw falha(502, j.error.message || "erro", { quem: nomeIA(cfg) });
   const msg = j.choices?.[0]?.message || {};
   const parts = [];
   if (msg.content) parts.push({ text: String(msg.content) });
   for (const tc of msg.tool_calls || []) { let args = {}; try { args = JSON.parse(tc.function?.arguments || "{}"); } catch {} parts.push({ functionCall: { id: tc.id, name: tc.function?.name, args } }); }
+  if (!parts.length) throw falha(502, "resposta vazia", { quem: nomeIA(cfg) });
   return { candidates: [{ content: { role: "model", parts } }] };
 }
 
 // --- Claude (Anthropic) ---
-async function chamarClaude(cfg, { system, contents, tools, signal }) {
-  const modelo = cfg.modelo || PROV.claude.modelo;
+async function chamarClaude(cfg, { system, contents, tools, signal }, modelo) {
   const msgs = [];
   const push = (role, blocos) => { const u = msgs[msgs.length - 1]; if (u && u.role === role) u.content.push(...blocos); else msgs.push({ role, content: [...blocos] }); };
   for (const c of comIds(contents)) {
@@ -781,11 +928,11 @@ async function chamarClaude(cfg, { system, contents, tools, signal }) {
   const body = { model: modelo, max_tokens: 16000, messages: msgs };
   if (system) body.system = system;
   if (tools) body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
-  const headers = { "content-type": "application/json", "x-api-key": cfg.chave, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" };
+  const headers = { "content-type": "application/json", ...headersClaude(cfg) };
   if (/^claude-(opus|sonnet|fable|haiku)-5/.test(modelo)) body.output_config = { effort: "high" };
-  if (/^claude-(opus-5|opus-5-5|sonnet-5-5|fable-5)/.test(modelo)) { headers["anthropic-beta"] = "server-side-fallback-2026-07-01"; body.fallbacks = "default"; }
+  if (/^claude-(opus-5|sonnet-5-5|fable-5)/.test(modelo)) { headers["anthropic-beta"] = "server-side-fallback-2026-07-01"; body.fallbacks = "default"; }
   const j = await http("https://api.anthropic.com/v1/messages", { method: "POST", headers, body: JSON.stringify(body), signal }, PROV.claude.nome);
-  if (j.stop_reason === "refusal") throw falha(0, "o Claude recusou esta mensagem", { quem: PROV.claude.nome });
+  if (j.stop_reason === "refusal") throw falha(0, "o Claude recusou esta mensagem", { quem: PROV.claude.nome, recusa: true });
   const parts = [];
   for (const b of j.content || []) {
     if (b.type === "text" && b.text) parts.push({ text: b.text });
@@ -794,6 +941,28 @@ async function chamarClaude(cfg, { system, contents, tools, signal }) {
   return { candidates: [{ content: { role: "model", parts, _claude: j.content } }] };
 }
 
+const chamar = (cfg, req, modelo) => (cfg.tipo === "gemini" ? chamarGemini : cfg.tipo === "claude" ? chamarClaude : chamarOpenAI)(cfg, req, modelo);
+// Uma IA: tenta os melhores modelos dela até um responder.
+async function tentarIA(cfg, req) {
+  const erros = [];
+  for (const m of await ordemModelos(cfg, req)) {
+    try {
+      const j = await chamar(cfg, req, m.id);
+      bomModelo[cfg.id] = m.id; ultimoModelo[cfg.id] = m.id;
+      return j;
+    } catch (e) {
+      if (e?.name === "AbortError" || [401, 402, 403].includes(e.status) || e.code === "rede" || e.code === "bloqueio") throw e;
+      erros.push(e);
+      const k = `${cfg.id}|${m.id}`;
+      ruins.set(k, Date.now() + (e.status === 404 ? 12 * 3600e3 : e.status === 429 ? 60e3 : e.status >= 500 ? 30e3 : 10 * 60e3));
+      if (bomModelo[cfg.id] === m.id) delete bomModelo[cfg.id];
+      if (e.status === 413) break; // grande demais: outro modelo da mesma IA não resolve
+    }
+  }
+  const e = erros[erros.length - 1] || falha(429, "todos os modelos em pausa", { quem: nomeIA(cfg) });
+  throw e;
+}
+const ultimoModelo = {};
 // Tenta as IAs na ordem dos Ajustes (começando pela última que funcionou) até uma responder.
 async function ia(req) {
   const lista = iasAtivas();
@@ -803,38 +972,43 @@ async function ia(req) {
   const audio = temAudio(req.contents);
   const erros = [];
   for (let rodada = 0; rodada < 2; rodada++) {
-    if (rodada) await espera(2000, req.signal);
+    if (rodada) { await espera(2500, req.signal); ruins.forEach((v, k) => { if (v - Date.now() < 90e3) ruins.delete(k); }); }
     for (const cfg of ordem) {
       try {
         let r = req;
         if (cfg.tipo !== "gemini" && audio) r = { ...req, contents: await semAudio(req.contents, req.signal) };
-        const j = cfg.tipo === "gemini" ? await chamarGemini(cfg, r) : cfg.tipo === "claude" ? await chamarClaude(cfg, r) : await chamarOpenAI(cfg, r);
+        const j = await tentarIA(cfg, r);
         if (cfg.id !== ordem[0].id || iaOk) { iaOk = cfg.id; iaOkAte = Date.now() + 10 * 60000; }
         return j;
       } catch (e) {
         if (e?.name === "AbortError") throw e;
         console.warn("IA", cfg.tipo, e.status, e.message);
-        erros.push(e); e.quem = e.quem || PROV[cfg.tipo].nome;
+        e.quem = e.quem || nomeIA(cfg); erros.push(e);
         if (iaOk === cfg.id) iaOk = "";
       }
     }
-    if (erros.every((e) => [400, 401, 403, 404].includes(e.status) || e.pulaAudio)) break; // não adianta repetir
+    if (erros.every((e) => [400, 401, 402, 403, 404].includes(e.status) || e.pulaAudio || e.code === "bloqueio")) break; // não adianta repetir
   }
   const e = erros[erros.length - 1];
   e.todos = erros;
   throw e;
 }
+// Testa uma IA: acha os modelos e faz uma pergunta curta. Devolve { modelo, total }.
 async function testarIA(cfg) {
   const r = { contents: [{ role: "user", parts: [{ text: "Responda só: ok" }] }] };
-  return cfg.tipo === "gemini" ? chamarGemini(cfg, r) : cfg.tipo === "claude" ? chamarClaude(cfg, r) : chamarOpenAI(cfg, r);
+  delete memMod[chaveMod(cfg)];
+  const total = (await modelos(cfg)).length;
+  await tentarIA(cfg, r);
+  return { modelo: ultimoModelo[cfg.id], total };
 }
 function explica(e) {
   const s = e?.status, m = String(e?.message || "");
   if (e?.code === "rede") return "sem internet";
+  if (e?.code === "bloqueio") return "não deixa o app conectar direto (bloqueio do navegador ou endereço errado)";
   if (s === 401 || (s === 400 && /api.?key|invalid.*key|authentication/i.test(m))) return "chave inválida";
   if (s === 403) return "chave sem permissão";
   if (s === 402 || /credit|balance|billing|insufficient/i.test(m)) return "sem crédito na conta";
-  if (s === 404) return "modelo não encontrado";
+  if (s === 404) return "nenhum modelo disponível";
   if (s === 429) return "limite de uso atingido por agora";
   if (s === 413) return "arquivos grandes demais";
   if (s >= 500 || s === 529) return "sobrecarregada";
@@ -843,8 +1017,8 @@ function explica(e) {
 function erroIA(e) {
   if (e?.name === "AbortError") return "(Parado.)";
   if (e?.code === "sem-ia") return "Nenhuma IA configurada. O administrador adiciona em Ajustes.";
-  if (e?.code === "rede") return "Sem internet agora. Tente de novo.";
   const todos = e?.todos || [e];
+  if (todos.every((x) => x.code === "rede")) return "Sem internet agora. Tente de novo.";
   const vistos = new Map(); for (const x of todos) vistos.set(x.quem || "IA", explica(x));
   const lista = [...vistos].map(([q, m]) => `${q}: ${m}`).join("; ");
   return `Nenhuma IA conseguiu responder agora (${lista}). ${todos.some((x) => x.status === 429 || x.status >= 500) ? "Espere 1 minuto e tente de novo, ou adicione outra IA em Ajustes." : "Confira as chaves em Ajustes."}`;

@@ -3,7 +3,7 @@
 Site/app para síndico e equipe: assistente que recebe texto, áudio, fotos e arquivos e organiza as demandas de cada condomínio, seguindo as regras do "controle-demandas-sindico". Funciona no iPhone e no Android (mesmo link).
 
 - **Custo zero:** site estático + Supabase grátis (dados e arquivos compartilhados pela equipe) + Gemini grátis (IA).
-- **Várias IAs:** em Ajustes dá para adicionar Gemini, Groq, OpenRouter, ChatGPT e Claude. O app usa a primeira da lista e passa para a próxima se ela falhar. IAs que não ouvem áudio recebem a transcrição feita pelo Groq ou pelo ChatGPT.
+- **Várias IAs, modelo automático:** em Ajustes dá para adicionar Gemini, Groq, OpenRouter, Cerebras, Mistral, GitHub Models, ChatGPT, Claude, um servidor [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) ou qualquer API compatível com OpenAI. Também dá para colar várias chaves de uma vez: o app reconhece de qual IA é cada uma. O app vê os modelos de cada conta, usa o melhor e, se um modelo ou uma IA falhar, passa para o próximo. Há ainda uma reserva grátis sem chave (Kilo e LLM7), que pode ser desligada. IAs que não ouvem áudio recebem a transcrição feita pelo Groq ou pelo ChatGPT.
 - **Equipe:** cada pessoa cria a própria conta no app; o administrador libera em **Ajustes > Equipe**. A primeira conta criada vira administrador.
 
 ## 1. Banco de dados (Supabase, uma vez)
