@@ -76,3 +76,10 @@ create policy "equipe apaga arquivos" on storage.objects for delete using (bucke
 do $$ begin
   alter publication supabase_realtime add table public.docs;
 exception when duplicate_object then null; end $$;
+
+-- Contas criadas antes deste SQL: entram na equipe (a mais antiga vira administradora, se ainda não houver nenhuma).
+insert into public.membros (user_id, email, nome, aprovado, admin)
+select u.id, u.email, coalesce(u.raw_user_meta_data->>'nome', ''), f.primeiro, f.primeiro
+from auth.users u
+cross join lateral (select not exists (select 1 from public.membros) and u.id = (select id from auth.users order by created_at limit 1) as primeiro) f
+on conflict (user_id) do nothing;
