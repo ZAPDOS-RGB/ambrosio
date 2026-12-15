@@ -438,7 +438,7 @@ const VIEWS = {
           <p class="muted small" style="margin:0">${adm ? "Pode colocar várias. O app usa a primeira da lista e, se ela falhar ou estiver sem limite, passa para a próxima. As chaves valem para toda a equipe." : (temIA() ? "Configuradas pelo administrador." : "Nenhuma configurada ainda. Peça ao administrador.")}</p>
           <div class="list" id="ia-ls"></div>
           ${adm ? `<div class="actions"><button class="btn" type="button" id="ia-add">${icon("plus")}Adicionar IA</button><button class="btn ghost" type="button" id="ia-varias">Colar várias chaves</button><button class="btn ghost" type="button" id="ia-testar">Testar todas</button></div>
-          <label style="display:flex;align-items:flex-start;gap:10px;color:var(--ink)"><input type="checkbox" id="ia-gratis" style="width:22px;min-height:22px;flex:none" ${gratisLigado() ? "checked" : ""}><span>IAs grátis já configuradas, sem chave (Kilo, LLM7 e OVH)<br><span class="small muted">Funcionam sem fazer nada. Se você colocar chaves acima, elas vêm primeiro e estas ficam de reserva. São serviços públicos: as mensagens podem ser usadas por eles para treinar IA.</span></span></label>` : ""}</section>
+          <label style="display:flex;align-items:flex-start;gap:10px;color:var(--ink)"><input type="checkbox" id="ia-gratis" style="width:22px;min-height:22px;flex:none" ${gratisLigado() ? "checked" : ""}><span>IAs grátis já configuradas, sem chave (OVH e Kilo)<br><span class="small muted">Funcionam sem fazer nada. Se você colocar chaves acima, elas vêm primeiro e estas ficam de reserva. São serviços públicos: as mensagens podem ser usadas por eles para treinar IA.</span></span></label>` : ""}</section>
         <section class="card" style="display:grid;gap:12px"><h2>Equipe</h2>
           <p class="muted small" style="margin:0">${adm ? "Quem cria conta no app aparece aqui. Libere só quem é da equipe." : "Só o administrador libera novas pessoas."}</p>
           <div class="list" id="eq"></div></section>
@@ -542,7 +542,8 @@ async function salvarConfig(extra) {
   const { error } = await sb.from("docs").upsert({ id: CONFIG_ID, col: "config", data }); if (error) throw error;
   S.config = data; iaOk = ""; refresh();
 }
-const salvarIAs = (lista) => salvarConfig({ ias: lista.map(({ modelo, ...x }) => x) });
+const salvarIAs = (lista) => { const vistos = new Set(); return salvarConfig({ ias: lista.map(({ modelo, ...x }) => x).filter((x) => { const k = x.tipo + "|" + (x.chave || "") + "|" + (x.url || ""); if (vistos.has(k)) return false; vistos.add(k); return true; }) }); };
+const semRepetidas = (l) => { const v = new Set(); return l.filter((x) => { const k = x.tipo + "|" + (x.chave || "") + "|" + (x.url || ""); return v.has(k) ? false : v.add(k); }); };
 const txtTeste = (r) => `Funcionando. Achei ${r.total} modelo${r.total === 1 ? "" : "s"}; agora está usando ${r.modelo}. Se um sair do ar, o app troca sozinho.`;
 function editarIA(x) {
   const novo = !x.id;
@@ -596,11 +597,11 @@ function editarIA(x) {
 function testarTodas() {
   const lista = iasAtivas();
   sheet("Testar todas as IAs", `<p class="small muted" style="margin:0">Cada uma recebe uma pergunta curta. A mais rápida que funcionar é a melhor para ficar em 1º lugar.</p><div class="list" id="tt"></div>`, (el) => {
-    $("#tt", el).innerHTML = lista.map((c, i) => `<div class="item" style="cursor:default"><span class="t">${esc(nomeIA(c))}</span><span class="meta" id="tt-${i}">testando…</span></div>`).join("") || empty("Nenhuma IA.");
+    $("#tt", el).innerHTML = lista.map((c, i) => `<div class="item" style="cursor:default"><span class="t">${esc(nomeIA(c))}${c.chave && !c.id.startsWith("gratis") ? ` · …${esc(String(c.chave).slice(-4))}` : ""}</span><span class="meta" id="tt-${i}">testando…</span></div>`).join("") || empty("Nenhuma IA.");
     lista.forEach(async (c, i) => {
       const t0 = Date.now();
       try { const r = await testarIA(c); castigo.delete(c.id); $(`#tt-${i}`, el).textContent = `✅ ${((Date.now() - t0) / 1000).toFixed(1)}s · ${r.modelo}`; }
-      catch (e) { $(`#tt-${i}`, el).textContent = `❌ ${explica(e)}`; }
+      catch (e) { castigo.set(c.id, Date.now() + 10 * 60e3); $(`#tt-${i}`, el).textContent = `❌ ${explica(e)}${e.modelo ? ` (${e.modelo})` : ""}`; }
     });
   });
 }
@@ -692,9 +693,8 @@ const PROV = {
 };
 // Reservas grátis que funcionam sem chave (limite por aparelho). O administrador pode desligar.
 const GRATIS = [
-  { id: "gratis-kilo", tipo: "kilo", nome: "Kilo (grátis, sem chave)", url: "https://api.kilo.ai/api/gateway/v1", modelosUrl: "https://api.kilo.ai/api/gateway/models", soGratis: true },
-  { id: "gratis-llm7", tipo: "llm7", nome: "LLM7 (grátis, sem chave)", url: "https://api.llm7.io/v1" },
   { id: "gratis-ovh", tipo: "ovh", nome: "OVH (grátis, sem chave)", url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1" },
+  { id: "gratis-kilo", tipo: "kilo", nome: "Kilo (grátis, sem chave)", url: "https://api.kilo.ai/api/gateway/v1", modelosUrl: "https://api.kilo.ai/api/gateway/models", soGratis: true },
 ];
 const infoIA = (cfg) => PROV[cfg.tipo] || GRATIS.find((g) => g.tipo === cfg.tipo) || {};
 const nomeIA = (cfg) => infoIA(cfg).nome || cfg.tipo;
@@ -702,7 +702,7 @@ const urlIA = (cfg) => String(cfg.url || infoIA(cfg).url || infoIA(cfg).urlPadra
 const detectarTipo = (chave) => Object.keys(PROV).find((t) => PROV[t].chave?.test(chave.trim())) || "";
 
 const listaIAs = () => {
-  if (Array.isArray(S.config.ias)) return S.config.ias;
+  if (Array.isArray(S.config.ias)) return semRepetidas(S.config.ias);
   return S.config.gemini_chave ? [{ id: "gemini-1", tipo: "gemini", chave: S.config.gemini_chave, ativo: true }] : [];
 };
 const gratisLigado = () => S.config.ias_gratis !== false;
@@ -738,7 +738,7 @@ const authOpenAI = (cfg) => (cfg.chave ? { authorization: `Bearer ${cfg.chave}` 
 const headersClaude = (cfg) => ({ "x-api-key": cfg.chave, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" });
 
 // --- descobrir e escolher modelos ---
-const FORA = /whisper|tts|speech|transcri|embed|moderation|guard|rerank|dall-?e|imagen|image-|-image|veo|lyria|realtime|audio|aqa|search|ocr|computer-use|robotics|learnlm|codestral-embed|safety|prompt-guard|sora|clip|-native-|live-|babbage|davinci/i;
+const FORA = /deep|research|think|whisper|tts|speech|transcri|embed|moderation|guard|rerank|dall-?e|imagen|image-|-image|veo|lyria|realtime|audio|aqa|search|ocr|computer-use|robotics|learnlm|codestral-embed|safety|prompt-guard|sora|clip|-native-|live-|babbage|davinci/i;
 const VISAO = /gemini|claude|gpt-4o|gpt-4\.1|gpt-5|o3|o4|llama-4|scout|maverick|vision|-vl|vl-|pixtral|mistral-(medium|small)|gemma-3|glm-4\.\dv|qwen.*vl|kimi-k2\.5|grok-4/i;
 function nota(id, tipo) {
   const s = id.toLowerCase();
@@ -819,7 +819,10 @@ async function chamarGemini(cfg, { system, contents, tools, json, signal }, mode
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (tools) body.tools = [{ functionDeclarations: tools }];
   if (json) body.generationConfig.responseMimeType = "application/json";
-  return http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.chave }, body: JSON.stringify(body), signal }, "Gemini", 45000);
+  // raciocínio curto: as tarefas do app são simples e o raciocínio longo deixava o Gemini lento
+  if (/^gemini-2\.5-flash/.test(modelo)) body.generationConfig.thinkingConfig = { thinkingBudget: 512 };
+  else if (/^gemini-[3-9]/.test(modelo)) body.generationConfig.thinkingConfig = { thinkingLevel: "low" };
+  return http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.chave }, body: JSON.stringify(body), signal }, "Gemini", 25000);
 }
 
 // --- transcrição de áudio para IAs que não ouvem ---
@@ -968,12 +971,13 @@ async function tentarIA(cfg, req) {
   const erros = [];
   for (const m of await ordemModelos(cfg, req)) {
     if (req.prazo && Date.now() > req.prazo) break;
-    req.aviso?.(`Pensando… (${nomeIA(cfg)})`);
+    req.aviso?.(`Pensando… (${nomeIA(cfg)})`); tentando[cfg.id] = m.id;
     try {
       const j = await chamar(cfg, req, m.id);
       bomModelo[cfg.id] = m.id; ultimoModelo[cfg.id] = m.id;
       return j;
     } catch (e) {
+      if (e && typeof e === "object" && !e.modelo) e.modelo = m.id;
       if (e?.name === "AbortError" || [401, 402, 403, 504].includes(e.status) || e.code === "rede" || e.code === "bloqueio") throw e;
       erros.push(e);
       const k = `${cfg.id}|${m.id}`;
@@ -986,7 +990,8 @@ async function tentarIA(cfg, req) {
   throw e;
 }
 const ultimoModelo = {};
-const castigo = new Map(); // IA que falhou feio -> até quando ir para o fim da fila
+const castigo = new Map();
+const tentando = {}; // cfg.id -> modelo em teste agora // IA que falhou feio -> até quando ir para o fim da fila
 // Já descobre os modelos ao abrir o app, para a primeira mensagem não esperar por isso.
 function aquecerIAs() { for (const cfg of iasAtivas()) modelos(cfg).catch((e) => { if (e.code === "bloqueio" || e.status === 504) castigo.set(cfg.id, Date.now() + 10 * 60e3); }); }
 // Tenta as IAs na ordem dos Ajustes (começando pela última que funcionou) até uma responder.
@@ -1056,7 +1061,7 @@ function ia(req) {
 async function testarIA(cfg) {
   const r = { contents: [{ role: "user", parts: [{ text: "Responda só: ok" }] }], prazo: Date.now() + 40000 };
   delete memMod[chaveMod(cfg)];
-  const limite = new Promise((_, rej) => setTimeout(() => rej(falha(504, "demorou demais para responder", { quem: nomeIA(cfg) })), 40000));
+  const limite = new Promise((_, rej) => setTimeout(() => rej(falha(504, "demorou demais para responder", { quem: nomeIA(cfg), modelo: tentando[cfg.id] || "lista de modelos" })), 40000));
   const total = (await Promise.race([modelos(cfg), limite])).length;
   await Promise.race([tentarIA(cfg, r), limite]);
   return { modelo: ultimoModelo[cfg.id], total };
