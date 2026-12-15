@@ -437,7 +437,7 @@ const VIEWS = {
         <section class="card" style="display:grid;gap:12px"><h2>Inteligências artificiais</h2>
           <p class="muted small" style="margin:0">${adm ? "Pode colocar várias. O app usa a primeira da lista e, se ela falhar ou estiver sem limite, passa para a próxima. As chaves valem para toda a equipe." : (temIA() ? "Configuradas pelo administrador." : "Nenhuma configurada ainda. Peça ao administrador.")}</p>
           <div class="list" id="ia-ls"></div>
-          ${adm ? `<div class="actions"><button class="btn" type="button" id="ia-add">${icon("plus")}Adicionar IA</button><button class="btn ghost" type="button" id="ia-varias">Colar várias chaves</button></div>
+          ${adm ? `<div class="actions"><button class="btn" type="button" id="ia-add">${icon("plus")}Adicionar IA</button><button class="btn ghost" type="button" id="ia-varias">Colar várias chaves</button><button class="btn ghost" type="button" id="ia-testar">Testar todas</button></div>
           <label style="display:flex;align-items:flex-start;gap:10px;color:var(--ink)"><input type="checkbox" id="ia-gratis" style="width:22px;min-height:22px;flex:none" ${gratisLigado() ? "checked" : ""}><span>IAs grátis já configuradas, sem chave (Kilo, LLM7 e OVH)<br><span class="small muted">Funcionam sem fazer nada. Se você colocar chaves acima, elas vêm primeiro e estas ficam de reserva. São serviços públicos: as mensagens podem ser usadas por eles para treinar IA.</span></span></label>` : ""}</section>
         <section class="card" style="display:grid;gap:12px"><h2>Equipe</h2>
           <p class="muted small" style="margin:0">${adm ? "Quem cria conta no app aparece aqui. Libere só quem é da equipe." : "Só o administrador libera novas pessoas."}</p>
@@ -445,7 +445,7 @@ const VIEWS = {
         <section class="card" style="display:grid;gap:12px"><h2>Sua conta</h2>
           <p class="small" style="margin:0">${esc(perfil?.nome || "")} · ${esc(me?.email || "")}${adm ? " · administrador" : ""}</p>
           <div class="actions"><button class="btn ghost" type="button" id="sair">Sair</button></div></section></div>`;
-      if (adm) { $("#ia-add").onclick = () => editarIA({}); $("#ia-varias").onclick = colarChaves; $("#ia-gratis").onchange = guard(async (e) => { await salvarConfig({ ias_gratis: e.target.checked }); toast(e.target.checked ? "Reserva grátis ligada" : "Reserva grátis desligada"); }); }
+      if (adm) { $("#ia-add").onclick = () => editarIA({}); $("#ia-varias").onclick = colarChaves; $("#ia-testar").onclick = testarTodas; $("#ia-gratis").onchange = guard(async (e) => { await salvarConfig({ ias_gratis: e.target.checked }); toast(e.target.checked ? "Reserva grátis ligada" : "Reserva grátis desligada"); }); }
       $("#sair").onclick = async () => { await sb.auth.signOut(); location.reload(); };
     },
     draw() {
@@ -590,6 +590,18 @@ function editarIA(x) {
       if (ok) { close(); toast("IA salva e funcionando"); } else out.textContent += " Foi salva assim mesmo; confira a chave.";
     };
     $("#del", el) && confirmBtn($("#del", el), "Toque de novo para remover", guard(async () => { await salvarIAs(listaIAs().filter((y) => y.id !== x.id)); close(); }));
+  });
+}
+// Testa todas as IAs ao mesmo tempo e mostra quanto cada uma demorou.
+function testarTodas() {
+  const lista = iasAtivas();
+  sheet("Testar todas as IAs", `<p class="small muted" style="margin:0">Cada uma recebe uma pergunta curta. A mais rápida que funcionar é a melhor para ficar em 1º lugar.</p><div class="list" id="tt"></div>`, (el) => {
+    $("#tt", el).innerHTML = lista.map((c, i) => `<div class="item" style="cursor:default"><span class="t">${esc(nomeIA(c))}</span><span class="meta" id="tt-${i}">testando…</span></div>`).join("") || empty("Nenhuma IA.");
+    lista.forEach(async (c, i) => {
+      const t0 = Date.now();
+      try { const r = await testarIA(c); castigo.delete(c.id); $(`#tt-${i}`, el).textContent = `✅ ${((Date.now() - t0) / 1000).toFixed(1)}s · ${r.modelo}`; }
+      catch (e) { $(`#tt-${i}`, el).textContent = `❌ ${explica(e)}`; }
+    });
   });
 }
 // Cola várias chaves de uma vez: o app reconhece de qual IA é cada uma e testa todas.
@@ -784,7 +796,7 @@ async function modelos(cfg, signal) {
       lista.sort((a, b) => b.n - a.n);
       if (lista.length) { memMod[k] = { em: Date.now(), lista: lista.slice(0, 40) }; try { localStorage.setItem(CACHE_MOD, JSON.stringify(memMod)); } catch {} }
     } catch (e) {
-      if (e?.name === "AbortError" || [401, 403].includes(e.status)) throw e;
+      if (e?.name === "AbortError" || [401, 403].includes(e.status) || ((e.status === 504 || e.code === "bloqueio") && !c?.lista)) throw e;
       lista = c?.lista || [];
     }
   }
@@ -807,7 +819,7 @@ async function chamarGemini(cfg, { system, contents, tools, json, signal }, mode
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (tools) body.tools = [{ functionDeclarations: tools }];
   if (json) body.generationConfig.responseMimeType = "application/json";
-  return http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.chave }, body: JSON.stringify(body), signal }, "Gemini", 60000);
+  return http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": cfg.chave }, body: JSON.stringify(body), signal }, "Gemini", 45000);
 }
 
 // --- transcrição de áudio para IAs que não ouvem ---
@@ -895,7 +907,7 @@ async function chamarOpenAI(cfg, { system, contents, tools, json, signal }, mode
   if (json) body.response_format = { type: "json_object" };
   const headers = { "content-type": "application/json", ...authOpenAI(cfg) };
   if (cfg.tipo === "openrouter") headers["X-Title"] = "Ambrosio Central de Negocios";
-  const j = await http(`${urlIA(cfg)}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal }, nomeIA(cfg), 60000);
+  const j = await http(`${urlIA(cfg)}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal }, nomeIA(cfg), 35000);
   if (j.error) throw falha(502, j.error.message || "erro", { quem: nomeIA(cfg) });
   const msg = j.choices?.[0]?.message || {};
   const parts = [];
@@ -978,48 +990,75 @@ const castigo = new Map(); // IA que falhou feio -> até quando ir para o fim da
 // Já descobre os modelos ao abrir o app, para a primeira mensagem não esperar por isso.
 function aquecerIAs() { for (const cfg of iasAtivas()) modelos(cfg).catch((e) => { if (e.code === "bloqueio" || e.status === 504) castigo.set(cfg.id, Date.now() + 10 * 60e3); }); }
 // Tenta as IAs na ordem dos Ajustes (começando pela última que funcionou) até uma responder.
-async function ia(req) {
+// Tenta as IAs na ordem dos Ajustes. Se a da vez não responder em alguns segundos, a próxima começa
+// junto (corrida): vale a primeira resposta. Nunca passa do prazo.
+const ESCALONA = 7000;
+function ia(req) {
   const lista = iasAtivas();
-  if (!lista.length) throw falha(0, "nenhuma IA configurada", { code: "sem-ia" });
+  if (!lista.length) return Promise.reject(falha(0, "nenhuma IA configurada", { code: "sem-ia" }));
   if (Date.now() > iaOkAte) iaOk = "";
   const agora = Date.now();
   let ordem = [...lista].sort((a, b) => (b.id === iaOk) - (a.id === iaOk));
   const livres = ordem.filter((c) => (castigo.get(c.id) || 0) < agora);
   ordem = livres.length ? [...livres, ...ordem.filter((c) => !livres.includes(c))] : ordem; // as de castigo só se nada mais funcionar
   const audio = temAudio(req.contents);
-  const erros = [], prazo = Date.now() + 150000; // no máximo 2,5 min tentando
-  for (let rodada = 0; rodada < 2; rodada++) {
-    if (rodada && Date.now() + 20000 > prazo) break;
-    if (rodada) { req.aviso?.("Tentando de novo…"); await espera(2500, req.signal); ruins.forEach((v, k) => { if (v - Date.now() < 90e3) ruins.delete(k); }); }
-    for (const cfg of ordem) {
-      if (Date.now() > prazo) break;
-      try {
-        let r = { ...req, prazo };
-        if (cfg.tipo !== "gemini" && audio) r = { ...r, contents: await semAudio(req.contents, req.signal) };
-        const j = await tentarIA(cfg, r);
-        if (cfg.id !== ordem[0].id || iaOk) { iaOk = cfg.id; iaOkAte = Date.now() + 10 * 60000; }
-        return j;
-      } catch (e) {
-        if (e?.name === "AbortError") throw e;
-        if (e.code === "bloqueio" || e.status === 504 || [401, 402, 403].includes(e.status)) castigo.set(cfg.id, Date.now() + 10 * 60e3);
-        else if (e.status === 429 || e.status >= 500) castigo.set(cfg.id, Date.now() + 60e3);
-        console.warn("IA", cfg.tipo, e.status, e.message);
-        e.quem = e.quem || nomeIA(cfg); erros.push(e);
-        if (iaOk === cfg.id) iaOk = "";
+  const prazo = Math.min(Date.now() + 75000, req.prazoTotal || Infinity);
+  return new Promise((resolve, reject) => {
+    const erros = [], ctls = new Set(), timers = [], ativos = new Set(), comeco = new Map();
+    let i = 0, fim = false, repetiu = false;
+    const encerra = () => { fim = true; timers.forEach(clearTimeout); ctls.forEach((c) => c.abort()); req.signal?.removeEventListener("abort", parar); };
+    const parar = () => { if (fim) return; encerra(); reject(new DOMException("parado", "AbortError")); };
+    req.signal?.addEventListener("abort", parar);
+    const falhou = () => { if (fim) return; encerra(); const e = erros[erros.length - 1] || falha(504, "demorou demais", { quem: "IA" }); e.todos = erros.length ? erros : [e]; reject(e); };
+    const mostra = () => req.aviso?.(`Pensando… (${[...ativos].join(", ")})`);
+    const proxima = () => {
+      if (fim) return;
+      if (i >= ordem.length) {
+        if (ativos.size) return;
+        const vale = !repetiu && Date.now() + 20000 < prazo && erros.some((e) => e.status === 429 || e.status >= 500);
+        if (!vale) return falhou();
+        repetiu = true; i = 0; ruins.forEach((v, k) => { if (v - Date.now() < 90e3) ruins.delete(k); });
+        req.aviso?.("Tentando de novo…"); timers.push(setTimeout(proxima, 2500)); return;
       }
-    }
-    if (erros.every((e) => [400, 401, 402, 403, 404].includes(e.status) || e.pulaAudio || e.code === "bloqueio")) break; // não adianta repetir
-  }
-  const e = erros[erros.length - 1] || falha(504, "demorou demais", { quem: "IA" });
-  e.todos = erros.length ? erros : [e];
-  throw e;
+      const cfg = ordem[i++];
+      if (repetiu && (castigo.get(cfg.id) || 0) > Date.now()) return proxima();
+      const c = new AbortController(); ctls.add(c); ativos.add(nomeIA(cfg)); comeco.set(cfg.id, Date.now()); mostra();
+      (async () => {
+        let r = { ...req, signal: c.signal, prazo };
+        if (cfg.tipo !== "gemini" && audio) r = { ...r, contents: await semAudio(req.contents, c.signal) };
+        return tentarIA(cfg, r);
+      })().then((j) => {
+        if (fim) return;
+        // quem ainda estava pensando depois de vários segundos perdeu a corrida: vai para o fim da fila por 3 min
+        for (const [id, t] of comeco) if (id !== cfg.id && Date.now() - t > ESCALONA && ordem.some((o) => o.id === id && ativos.has(nomeIA(o)))) castigo.set(id, Date.now() + 3 * 60e3);
+        encerra();
+        if (cfg.id !== ordem[0].id || iaOk) { iaOk = cfg.id; iaOkAte = Date.now() + 10 * 60000; }
+        resolve(j);
+      }, (e) => {
+        ctls.delete(c); ativos.delete(nomeIA(cfg));
+        if (fim) return;
+        if (e?.name !== "AbortError") {
+          if (e.code === "bloqueio" || e.status === 504 || [401, 402, 403].includes(e.status)) castigo.set(cfg.id, Date.now() + 10 * 60e3);
+          else if (e.status === 429 || e.status >= 500) castigo.set(cfg.id, Date.now() + 60e3);
+          console.warn("IA", cfg.tipo, e.status, e.message);
+          e.quem = e.quem || nomeIA(cfg); erros.push(e);
+          if (iaOk === cfg.id) iaOk = "";
+        }
+        mostra(); proxima();
+      });
+      timers.push(setTimeout(() => { if (ativos.size) proxima(); }, ESCALONA)); // demorou: chama a próxima junto
+    };
+    timers.push(setTimeout(() => { erros.push(falha(504, "demorou demais", { quem: [...ativos].join(", ") || "IA" })); falhou(); }, Math.max(1000, prazo - Date.now())));
+    proxima();
+  });
 }
 // Testa uma IA: acha os modelos e faz uma pergunta curta. Devolve { modelo, total }.
 async function testarIA(cfg) {
-  const r = { contents: [{ role: "user", parts: [{ text: "Responda só: ok" }] }] };
+  const r = { contents: [{ role: "user", parts: [{ text: "Responda só: ok" }] }], prazo: Date.now() + 40000 };
   delete memMod[chaveMod(cfg)];
-  const total = (await modelos(cfg)).length;
-  await tentarIA(cfg, r);
+  const limite = new Promise((_, rej) => setTimeout(() => rej(falha(504, "demorou demais para responder", { quem: nomeIA(cfg) })), 40000));
+  const total = (await Promise.race([modelos(cfg), limite])).length;
+  await Promise.race([tentarIA(cfg, r), limite]);
   return { modelo: ultimoModelo[cfg.id], total };
 }
 function explica(e) {
@@ -1296,14 +1335,19 @@ async function enviar() {
     const system = `${REGRAS}\n\nCondomínios cadastrados: ${conds}.`;
 
     let resposta = "";
+    const inicio = Date.now(), prazoTotal = inicio + 120000; // a conversa toda em no máximo 2 min
+    let txtAviso = "Pensando…";
+    const relogio = setInterval(() => { bubEl.textContent = `${txtAviso} ${Math.round((Date.now() - inicio) / 1000)}s`; }, 1000);
+    try {
     for (let volta = 0; volta < 8; volta++) {
-      const j = await ia({ system, contents, tools: TOOL_DECL, signal: ctl.signal, aviso: (t) => { bubEl.textContent = t; } });
+      if (Date.now() > prazoTotal - 5000) { resposta = "Demorou demais e parei. O que já foi feito ficou salvo; mande de novo se faltou algo."; break; }
+      const j = await ia({ system, contents, tools: TOOL_DECL, signal: ctl.signal, prazoTotal, aviso: (t) => { txtAviso = t; } });
       const cand = j.candidates?.[0];
       if (!cand?.content?.parts?.length) { resposta = cand?.finishReason === "SAFETY" || j.promptFeedback?.blockReason ? "Não consigo ajudar com essa mensagem. Tente reformular." : "Não recebi resposta. Tente de novo."; break; }
       contents.push(cand.content);
       const calls = cand.content.parts.filter((p) => p.functionCall);
       if (!calls.length) { resposta = textOf(j) || "Feito."; break; }
-      bubEl.textContent = "Organizando…";
+      txtAviso = "Organizando…";
       const out = [];
       for (const p of calls) {
         const { name, args, id } = p.functionCall;
@@ -1314,7 +1358,9 @@ async function enviar() {
       }
       contents.push({ role: "user", parts: out });
       resposta = "Fiz o que deu, mas não terminei. Mande de novo se faltou algo.";
+      txtAviso = "Pensando…";
     }
+    } finally { clearInterval(relogio); }
     bub.text = resposta;
   } catch (e) {
     bub.text = erroIA(e);
