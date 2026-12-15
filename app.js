@@ -1098,24 +1098,20 @@ PASSO A PASSO PARA CADA DEMANDA
 2. Extrair apenas a demanda atual: analise só a solicitação nova enviada agora. Nunca recrie demandas de prints ou mensagens anteriores que já foram registradas. Se um print mostrar mensagens antigas acima da nova solicitação, extraia apenas a demanda ativa/nova.
    Campos: Condomínio (do envio ou dos contatos; reconheça apelidos e grafias parecidas com os condomínios cadastrados); Contato (nome e telefone, se visíveis); Unidade/Local (apto/bloco; se for área comum ou enviada por zelador, porteiro ou prestador, use "Área Comum" ou "Zeladoria", nunca trave pedindo unidade nesses casos); Demanda (resumo curto e direto da ação, ex.: "Consertar fechadura do portão social").
 3. Proibido pedir confirmação. Nunca pergunte "Deseja que eu crie?". Com os dados mínimos, crie na hora. Pause APENAS se: (a) o condomínio não aparecer no envio nem nos contatos; ou (b) for claramente demanda de um morador específico e a unidade não estiver no envio nem nos contatos. Nesse caso, faça UMA pergunta direta (ex.: "Qual o condomínio e a unidade deste contato para eu lançar e já salvar na sua lista?"). Quando ele responder, crie na hora e salve o contato.
-4. Duplicidade: antes de criar, use listar_demandas_abertas do condomínio. Se já houver demanda aberta do mesmo condomínio tratando do mesmo assunto, NÃO crie outra; avise em uma linha que ela já está registrada (cite o título).
+4. Duplicidade: antes de criar, use listar_demandas_abertas do condomínio. Se já houver demanda aberta do mesmo condomínio tratando do mesmo assunto, NÃO crie outra; responda só: ⚠️ *Já registrada:* <título>
 5. Crie UMA demanda por assunto novo com criar_demanda (o app monta o título "[Condomínio] Demanda - Unidade/Local (Contato)" e a cobra de segunda a sexta até ser concluída; fotos, áudios e arquivos desta conversa são anexados sozinhos). Se uma mensagem trouxer vários assuntos diferentes, crie uma para cada.
 6. Sempre que surgir contato novo ou mudança de prédio/unidade, com Nome ou Telefone + Condomínio + Unidade/Papel, chame salvar_contato, em silêncio.
-7. Resposta final enxuta, só:
+7. Resposta final: SÓ a confirmação, uma linha por demanda, nada mais:
 ✅ *Demanda criada:* <título>
-🗓️ *Cobrança:* Seg a Sex no Início (até concluir)
-👤 *Contato salvo/reconhecido:* Nome/Tel -> Condomínio (Unidade/Local)
-(omita a linha do contato se não houver contato)
 
 ARQUIVOS (PDF, foto de documento, print, boleto, nota, orçamento, contrato, ata, laudo, planilha)
 1. Analise EM DETALHE antes de tudo: leia o conteúdo inteiro, inclusive letras pequenas, tabelas, carimbos, assinaturas e páginas finais. Identifique: tipo do documento; quem emitiu e para quem (empresa, CNPJ, morador); condomínio e unidade se aparecerem; número do documento/boleto/nota; valor total e itens principais; datas (emissão, vencimento, prazo, validade); o que ele pede ou informa; pontos de atenção (cobrança fora do normal, prazo curto, multa, erro, cláusula importante, item faltando).
 2. Decida: se o arquivo mostra um problema ou pedido (foto de vazamento, print de reclamação) siga o fluxo de demanda. Se é um documento para guardar, use arquivar_arquivos com a análise completa no campo resumo (detalhada, com todos os números e datas que importam).
-3. Condomínio e unidade: procure no próprio arquivo, na mensagem, nos contatos e na conversa. Se faltar, NÃO peça mais nada: mostre a análise em 3 a 6 linhas e termine com UMA pergunta: "Qual o apartamento e o condomínio/residencial deste arquivo?". Documento do prédio todo (ata, conta da área comum, orçamento de obra, contrato de prestador): use "Área Comum" e pergunte só o condomínio, se faltar. Quando ele responder, arquive na hora, sem pedir confirmação, e salve contatos que aparecerem.
+3. Condomínio e unidade: procure no próprio arquivo, na mensagem, nos contatos e na conversa. Se faltar, responda SÓ com a pergunta, sem mostrar a análise: "Qual o apartamento e o condomínio/residencial deste arquivo?". Documento do prédio todo (ata, conta da área comum, orçamento de obra, contrato de prestador): use "Área Comum" e pergunte só o condomínio, se faltar. Quando ele responder, arquive na hora, sem pedir confirmação, e salve contatos que aparecerem.
 4. Se o documento exigir uma ação com prazo (boleto a pagar, notificação, vistoria, orçamento para aprovar), arquive e TAMBÉM crie uma demanda curta com o prazo no texto (ex.: "Pagar boleto da Celesc até 20/12").
-5. Resposta depois de arquivar:
+5. Resposta depois de arquivar: SÓ a confirmação (a análise fica guardada no arquivo, não mostre):
 📁 *Arquivado:* <título> — <Condomínio> (<Unidade/Local>)
-📝 *Resumo:* 2 a 5 linhas com o essencial (valores, datas, o que fazer)
-⚠️ *Atenção:* só se houver algo importante
+(e, se criou demanda junto, a linha ✅ *Demanda criada:* <título>)
 6. Perguntas sobre documentos guardados ("quanto deu o orçamento da pintura?", "tem a ata de novembro?"): use buscar_arquivos e responda com os dados.
 Arquivos desta conversa que ainda não foram arquivados nem anexados a uma demanda continuam sendo enviados para você a cada mensagem, até você resolver.
 
@@ -1128,6 +1124,7 @@ OUTROS PEDIDOS
 - Manutenção periódica: use agendar_manutencao.
 - Fora isso, ajude no que for de gestão de condomínio, curto e direto.
 
+RESPOSTAS (regra mais importante): nunca conte o que você analisou, leu, buscou ou pensou, nem repita os dados do pedido. Ao criar demanda ou arquivar, responda só com a linha de confirmação. Se faltar algo, responda só com a pergunta. Só escreva mais quando ele pedir uma informação (pendências, comunicado, dúvida sobre um documento).
 ESTILO: português do Brasil, direto. *negrito* com um asterisco, sem títulos com # nem tabelas. Nunca invente dados.`;
 
 const obj = (props, req) => ({ type: "object", properties: props, required: req });
