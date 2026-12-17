@@ -206,7 +206,7 @@ const PARENT = { contatos: "mais", comunicados: "mais", condominios: "mais", man
 let cur = "";
 
 function shell() {
-  $("#app").innerHTML = `<nav class="tabs" aria-label="Seções">${TABS.map(([k, l, c]) => `<a href="#${k}" data-k="${k}" class="${c || ""}">${icon(k)}<span>${l}</span></a>`).join("")}</nav><main id="main"></main>`;
+  $("#app").innerHTML = `<nav class="tabs" aria-label="Seções">${TABS.map(([k, l, c]) => `<a href="#${k}" data-k="${k}" class="${c || ""}">${icon(k)}<span>${l}</span></a>`).join("")}<a href="ficha.html" target="_blank" rel="noopener" class="side-only">${icon("arquivos")}<span>Ficha de serviços</span></a></nav><main id="main"></main>`;
 }
 const hero = (title, sub = "", extra = "") => `<header class="hero"><div class="top">${BRAND}${extra}</div><h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</header>`;
 
@@ -412,7 +412,7 @@ const VIEWS = {
   mais: {
     shell(main) {
       main.innerHTML = hero("Mais") + `<div class="wrap list">${[["contatos", "Contatos", "Moradores, zeladores e prestadores"], ["comunicados", "Comunicados", "Avisos redigidos pela IA"], ["condominios", "Condomínios", "Prédios que você administra"], ["manutencoes", "Manutenções", "Caixa d'água, extintores, elevador…"], ["ajustes", "Ajustes", "Chave da IA, equipe, sua conta"]]
-        .map(([k, t, s]) => `<a class="item" href="#${k}"><span class="t">${t}</span><span class="meta">${s}</span></a>`).join("")}</div>`;
+        .map(([k, t, s]) => `<a class="item" href="#${k}"><span class="t">${t}</span><span class="meta">${s}</span></a>`).join("")}<a class="item" href="ficha.html" target="_blank" rel="noopener"><span class="t">Ficha de serviços</span><span class="meta">Folha A4 para imprimir: prédio, serviços, autorizados e valor</span></a></div>`;
     },
   },
 
